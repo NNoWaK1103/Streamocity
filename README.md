@@ -1,4 +1,4 @@
-# OpenStream 0.8.0 · Watch together
+# OpenStream 0.9.1 · Watch together
 
 Share a screen or a movie with a friend, directly between two PCs. No hosted OpenStream service is needed.
 
@@ -21,7 +21,7 @@ The rates are per viewer. They exclude headers, retransmissions and bursts, so l
 
 ## Start
 
-Close the previous server before you start. Extract the complete archive into a new folder. Check for **OpenStream 0.8** in the header. Both people should use 0.8.
+Close the previous server before you start. Extract the complete archive into a new folder. Check for **OpenStream 0.9.1** in the header. Both people should use 0.9.1.
 
 **Linux x86-64** — Open a terminal in the extracted OpenStream folder and run `bash Start.sh`. For a GitHub checkout or source ZIP, install Node.js 24 first. The standalone Linux archive includes Node.js 24.24.0 and its license in runtime/. Keep the terminal open. Press Ctrl+C after use.
 
@@ -98,13 +98,23 @@ All of them can sharpen compression noise too. Clean scored slightly above linea
 
 **Auto** skips filtering below about 5% enlargement and steps down if your PC misses frames. Fixed 720p and 1080p do not step down. No setting can restore detail the stream has already lost.
 
-## What changed in 0.8
+## Ending a session in 0.9.1
+
+After **Leave room**, a stopped screen share or a failed attempt, look for the session report. **Save session stats** works even when no video arrived. **Start again** clears the report and returns to setup with the host's stream settings. **Discard report** returns to setup without restoring them. Pair and Sync need new files each time. A brief interruption allows up to 15 seconds for WebRTC to recover unless it signals failure sooner.
+
+If a tab has no audio track, share it again with audio enabled. If a track arrived but playback is muted, choose **Enable sound**. An audio track can still carry silence.
+
+Where the browser exposes the selected connection, **Media path** shows direct or relayed transport. LiveKit is labeled separately. TURN for Pair is still unavailable.
+
+### Test pattern and preview
 
 The test pattern now captures changes on each redraw, eliminating a second frame-rate limiter. This affects the demo only. Sender filters stay hidden until you check **Allow sender preview filters**. Leave this off to conserve power. The receiving PC controls its own enhancement.
 
 ## Reading the stats
 
-**Save session stats** is above the picture near Full screen. It activates when live samples arrive. Save on both machines before reloading, leaving or closing. Sync uses local files and does not log a video stream. The log stays in page memory until you leave and includes the whole live session so long sessions use more memory.
+Save on both machines while live or from the end screen. Reports stay in page memory until you start again, discard, reload or close the tab. Long sessions use more memory. Sync only reports connection information at the end.
+
+Open **Compare saved stats** and select one or two reports from the same run. Versions 0.7, 0.8 and 0.9.1 are supported up to 32 MB each. Comparison runs locally. Frame rates exclude known hidden samples. Video dimensions describe transmitted or received frames. Dashes mean unavailable. Multiple outgoing streams share a combined rate and omit per-stream comparisons.
 
 - Draw measures demo updates. Capture uses browser media-source statistics where available. Preview and Present measure video presentation callbacks while visible. These measure the video element, not physical display refresh.
 - Encode and Decode use frame counter differences. The live line shows the first stream. The JSON includes all reported streams. Missing browser counters appear as a dash or are omitted.
@@ -122,7 +132,7 @@ The preview may show the original capture size. Check the received size on the v
 
 ### Comparing your two PCs
 
-Run the same scene for a minute on each preset. Before leaving, click **Save session stats** on each PC. The local JSON includes separate video and audio payload rates, reported video dimensions, frame timing and the display setting. Times are relative to page load. Sender rates sum across viewers. Files contain no invites, IP addresses or screen recordings. The app does not upload these logs. They cannot measure wall power or end-to-end latency.
+Run the same scene for a minute on each preset. Click **Save session stats** on each PC. The local JSON includes separate video and audio payload rates, reported video dimensions, frame timing and the display setting. Times are relative to page load. Sender rates sum across viewers. Files contain no invites, IP addresses or screen recordings. The app does not upload these logs. They cannot measure wall power or end-to-end latency.
 
 ## Try it on one PC
 

@@ -30,7 +30,7 @@ try{
   console.log(b.version(),log.role,rows.length,JSON.stringify(rows.at(-1)),rows.map(x=>x.video[0]?.fps?.toFixed(1)).join(','))
   assert(rows.length>4)
   if(!process.env.BASELINE){
-   assert.equal(log.version,'0.8')
+   assert.equal(log.version,'0.9.1')
    assert(rows.some(x=>x.video[0]?.[p===h?'encodedFps':'decodedFps']>0))
    assert(rows.some(x=>x.presentedFps>0))
    if(p===h)assert(rows.some(x=>x.drawFps>0))

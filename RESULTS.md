@@ -1,3 +1,11 @@
+# OpenStream 0.9.1 · Local test build · December 23, 2026
+
+On Linux, Chromium passed synthetic Pair runs across all seven presets, manual file exchange, Sync, resize and codec checks. With 180 ms simulated one-way delay, the local Sync test measured 4 ms median skew over five observations. The 68-second Direct VP8 test recorded 67 samples per side and finished with 854 × 480 video, zero reported drops and zero freezes. Firefox preview reached 24.12, 30.10 and 12.04 fps at the respective 24, 30 and 12 targets.
+
+The recovery suite simulated no permitted ICE route, cancelled capture, an invalid file, missing audio, interrupted and failed connections, a browser stop, manual exit and a fresh second connection. It also checked local comparison and report export. Selected relay classification used mock statistics only.
+
+Still to verify on physical devices are tab audio, Windows launch, actual cross-network performance and sustained hardware load. No TURN service was deployed or tested. Use Pair and Movie for the first one-minute trial and save both session reports.
+
 # OpenStream 0.8 · December 23, 2026
 
 ## Firefox test pattern

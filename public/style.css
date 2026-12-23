@@ -8,3 +8,16 @@ input[type=checkbox]{accent-color:#78e7c6}#sender p{font-size:12px}#sync{border-
 #diagnostics{margin-top:14px}#diagnostics p{margin:4px 0;font-size:13px}
 #warning,#gpuInfo{color:#ffca86}#flow{font-variant-numeric:tabular-nums}
 #previewControl[hidden]{display:none}
+#stage:has(#end:not([hidden])){aspect-ratio:auto;min-height:290px}
+#end{padding:20px;text-align:center;max-width:480px}
+#end button{width:auto;margin:5px 4px}
+#again{background:#78e7c6;color:#081e1b;font-weight:650}
+#audioHint{color:#ffca86}
+#routeInfo{color:#78e7c6}
+details{margin-top:20px;color:#a8b3c7;font-size:14px}
+summary{cursor:pointer;color:#78e7c6}
+#compare{max-width:100%}
+#results{margin-top:16px;width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#results td{text-align:right;border-bottom:1px solid #29303c;padding:7px 3px}
+#results td:first-child{text-align:left}
+#results tr:first-child{color:#edf1fb;font-weight:bold}

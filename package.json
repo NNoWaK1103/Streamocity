@@ -1,10 +1,10 @@
 {
   "name": "openstream",
-  "version": "0.8.0",
+  "version": "0.9.1",
   "description": "",
   "main": "server.js",
   "scripts": {
-    "test": "node pipeline.test.js && node codec.unit.js && node bench.js && node scale.test.js && node test.js",
+    "test": "node session.unit.js && node pipeline.test.js && node codec.unit.js && node bench.js && node scale.test.js && node test.js && node session.test.js",
     "start": "node server.js",
     "build": "esbuild app.js --bundle --minify --format=esm --splitting --entry-names=client --chunk-names=relay-[name] --outdir=public && esbuild server.js --bundle --platform=node --outfile=host.cjs",
     "watchtest": "node watch.test.js",

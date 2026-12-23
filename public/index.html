@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenStream</title><link rel="stylesheet" href="/style.css">
-<header><strong><b>◩</b> OpenStream 0.8</strong><span id="status">Ready</span></header>
+<header><strong><b>◩</b> OpenStream 0.9.1</strong><span id="status">Ready</span></header>
 <main><aside><small>CHANNEL</small><h3 id="channel"># Screen room</h3>
 <section id="sender"><label>Video preset<select id="rate">
 <option value="350000" data-size="360" data-fps="24">Saver · 360p24 · 350k</option>
@@ -26,6 +26,6 @@
 <label>Upscaling filter<select id="filter"><option value="Fast">Fast · low power</option><option value="Detail">Detail · text &amp; edges</option><option value="Clean">Clean · compressed video</option><option value="Edge">Edge · single pass</option><option value="GPU">WebGPU Fast · beta</option></select></label>
 <label><input type="checkbox" id="split"> Compare halves</label><p id="render">Waiting for video</p>
 </section></aside><article><div class="top"><h2 id="title">Stream monitor</h2><button id="saveStats" disabled>Save session stats</button><button id="full">Full screen ↗</button></div>
-<div id="stage"><video playsinline autoplay muted></video><canvas hidden></canvas><div id="empty"><b>◩</b><h2>Ready to share</h2><p>Choose a window or try a moving test pattern.</p></div></div>
-<div id="diagnostics"><span id="logState">Stats start when live video connects</span><p id="flow"></p><p id="warning"></p><p id="gpuInfo"></p></div><div id="stats"></div><p id="codecStats" hidden></p><p id="note">For a remote friend, choose Pair · two PCs. Select a browser tab and share its audio. For matching local files use Sync local movies.</p>
-</article></main><script type="module" src="/client.js"></script></html>
+<div id="stage"><section id="end" hidden role="status"><h2 id="outcome"></h2><p id="advice"></p><button id="again">Start again</button><button id="discard">Discard report</button></section><video playsinline autoplay muted></video><canvas hidden></canvas><div id="empty"><b>◩</b><h2>Ready to share</h2><p>Choose a window or try a moving test pattern.</p></div></div>
+<div id="diagnostics"><p id="audioHint" aria-live="polite"></p><p id="routeInfo"></p><span id="logState">Live stats start when video connects</span><p id="flow"></p><p id="warning"></p><p id="gpuInfo"></p></div><div id="stats"></div><p id="codecStats" hidden></p><p id="note">For a remote friend, choose Pair · two PCs. Select a browser tab and share its audio. For matching local files use Sync local movies.</p>
+<details><summary>Compare saved stats</summary><p>Open one or two sender or viewer reports locally. Nothing is uploaded.</p><input type="file" id="compare" multiple accept=".json" aria-label="Select session reports"><table id="results"></table><p id="explanation" role="status"></p></details></article></main><script type="module" src="/client.js"></script></html>

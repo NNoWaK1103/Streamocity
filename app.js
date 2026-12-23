@@ -1,3 +1,5 @@
+import {setupComparison} from './summary.js'
+import {session,selectedRoute} from './session.js'
 import {createGPU} from './gpu.js'
 import {profiles,configureVideo,answer,bufferCost} from './pipeline.js'
 import {planOffer,planAnswer,frameCost} from './codecs.js'
@@ -6,9 +8,74 @@ const $=id=>document.getElementById(id),v=document.querySelector('video'),c=docu
 const invite=location.hash.slice(1),peers=new Map(),viewers=new Set()
 window.addEventListener('hashchange',()=>location.reload())
 let host=!invite,manual=false,syncing=false,videoH=480,videoW=854,fpsLimit=24,audioTrack,original, socket,stream,ice=[],relay,track,interval,prev=new Map()
+setupComparison($('compare'),$('results'),$('explanation'))
+const attempt=session()
 const status=t=>$('status').textContent=t
 const note=t=>$('note').textContent=t
-function error(e){status('Unable to connect');note(e.message||String(e));$('stop').hidden=false}
+const endings={
+ left:['Session ended','Start again to open a new room or a fresh invite.'],
+ stopped:['Screen sharing stopped','Start a new share when you are ready.'],
+ cancelled:['Capture cancelled','Select a tab or window and allow sharing to try again.'],
+ capture:['Capture unavailable','Check screen recording permissions and try another tab.'],
+ file:['Invalid connection file','Start again with a fresh invite and its matching reply.'],
+ route:['Unable to connect','No network route. Try another browser or a hosted room with TURN.'],
+ failed:['Connection failed','Try a fresh invite. If direct pairing fails again, try another network or a hosted room with TURN.'],
+ closed:['Disconnected','The room or connection closed. Ask the host for a new link or invite.'],
+ room:['Room unavailable','The room is closed or full. Check with the host.'],
+ resized:['Share ended','The source grew beyond the relay limit. Restart with a smaller window.']
+}
+function finish(reason){
+ if(attempt.ended)return
+ attempt.finish(reason)
+ const [title,hint]=endings[reason]
+ clearInterval(poll)
+ clearInterval(syncTimer);clearTimeout(probeTimer)
+ if(channel)channel.onclose=null
+ if(socket){socket.onclose=null;socket.onmessage=null;socket.close()}
+ cleanup()
+ if(document.fullscreenElement)document.exitFullscreen().catch(()=>{})
+ v.pause();v.onerror=null;v.removeAttribute('src');v.load();v.hidden=true
+ if(objectUrl)URL.revokeObjectURL(objectUrl)
+ if($('download').href)URL.revokeObjectURL($('download').href)
+ $('download').removeAttribute('href')
+ $('copy').onclick=null;delete $('copy').dataset.link
+ if(invite)history.replaceState(null,'',location.pathname)
+ for(const id of ['sender','pair','stop','sound','movie','previewControl','filters','full','bufferControl','audioHint','routeInfo'])$(id).hidden=true
+ $('empty').hidden=true;$('end').hidden=false
+ $('outcome').textContent=title;$('advice').textContent=hint
+ $('title').textContent='Session report'
+ $('saveStats').disabled=false;$('saveStats').hidden=false
+ $('diagnostics').hidden=false
+ $('logState').textContent=historySamples.length+' samples · Save before starting again or closing'
+ for(const id of ['flow','warning','gpuInfo','note'])$(id).textContent=''
+ status(title)
+}
+function error(e){
+ if(attempt.ended)return
+ if(attempt.report().stage==='capture'){
+  finish(['AbortError','NotAllowedError'].includes(e?.name)?'cancelled':'capture')
+ }else finish('failed')
+}
+// Carry only local controls across a clean restart. Never reuse a room or capture.
+const controls=['rate','codec','route','audio','audioRate','adaptive']
+$('again').onclick=()=>{
+ const prefs={}
+ if(host)for(const id of controls){
+  const el=$(id)
+  prefs[id]=el.type==='checkbox'?el.checked:el.value
+ }
+ history.replaceState({prefs},'',location.pathname)
+ location.reload()
+}
+$('discard').onclick=()=>location.reload()
+function audioHint(){
+ if(syncing||attempt.ended)return
+ const a=attempt.audio
+ $('audioHint').textContent=host?
+  a.requested&&!a.captured?'No shared audio. Share again and select tab audio in the picker.':''
+  :a.received?v.muted?'Audio track received. Click Enable sound.':'':'No audio track yet. Ask the host to share tab audio.'
+}
+
 let audioBudget=48000
 const videoBudget=()=>Number($('rate').selectedOptions[0].dataset.rate||$('rate').value)
 function showBudget(){
@@ -37,10 +104,15 @@ function tuneBuffer(r){
 }
 $('buffer').onchange=()=>receivers.forEach(tuneBuffer)
 function received(t){
+ if(attempt.ended)return
+ if(t.kind==='video'){
+  if(v.requestVideoFrameCallback)v.requestVideoFrameCallback(attempt.frame)
+  else v.addEventListener('loadeddata',attempt.frame,{once:true})
+ }
  if(t.kind==='audio'){
-  audioTrack=t
+  audioTrack=t;attempt.audio.received=true;attempt.audio.muted=v.muted;audioHint()
   $('sound').hidden=false
-  $('sound').onclick=async()=>{v.muted=!v.muted;await v.play();$('sound').textContent=v.muted?'Enable sound':'Mute sound'}
+  $('sound').onclick=async()=>{v.muted=!v.muted;await v.play();attempt.audio.muted=v.muted;audioHint();$('sound').textContent=v.muted?'Enable sound':'Mute sound'}
  }
  if(!v.srcObject)play(new MediaStream([t]))
  else if(!v.srcObject.getTracks().includes(t))v.srcObject.addTrack(t)
@@ -77,6 +149,8 @@ function pattern(){
  return output
 }
 async function start(demo){
+ attempt.mark(host?'capture':'joining')
+ if(host){demoSource=demo;manual=$('route').selectedIndex===2;attempt.audio.requested=!demo&&$('audio').checked}
  $('sender').hidden=true;$('stop').hidden=false
  try{
   const preset=$('rate').selectedOptions[0].dataset
@@ -86,7 +160,11 @@ async function start(demo){
    audioBudget=!demo&&$('audio').checked?+$('audioRate').value:48000
    stream=demo?pattern():await navigator.mediaDevices.getDisplayMedia({video:{width:{max:videoW},height:{max:videoH},frameRate:{max:fpsLimit}},windowAudio:'window',surfaceSwitching:'include',audio:$('audio').checked?{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:{ideal:2},sampleRate:{ideal:48000}}:false})
    const video=stream.getVideoTracks()[0]
-   video.onended=()=>location.reload()
+   if(attempt.ended){stream.getTracks().forEach(t=>t.stop());return}
+   video.onended=()=>finish('stopped')
+   attempt.audio.captured=stream.getAudioTracks().length>0
+   audioHint()
+   attempt.mark('preparing')
    if(!demo)try{await video.applyConstraints({width:{max:videoW},height:{max:videoH},frameRate:{max:fpsLimit}})}catch(e){if(e.name!=='OverconstrainedError')throw e}
    if(!demo){
     original=stream
@@ -109,7 +187,7 @@ async function start(demo){
      probe.pause();probe.srcObject=null
      v.addEventListener('resize',()=>{
       if(!v.videoWidth)return
-      if(relay&&(v.videoWidth>videoW||v.videoHeight>videoH)){cleanup();socket?.close();note('Relay input grew. Restart sharing.');return}
+      if(relay&&(v.videoWidth>videoW||v.videoHeight>videoH)){finish('resized');return}
       for(const pc of peers.values())if(pc.resizeVideo)pc.resizeVideo().catch(error)
      })
     }
@@ -118,6 +196,7 @@ async function start(demo){
     stream.getVideoTracks()[0].contentHint=$('rate').value==='text'?'text':profiles[videoBudget()][0]
     for(const a of stream.getAudioTracks())a.contentHint='music'
    }catch{}
+   if(attempt.ended)return
    play(stream);$('channel').textContent=stream.getAudioTracks().length?'Screen + audio':'Screen · no audio';$('title').textContent='Source preview'
    $('mode').value='Native';$('mode').dispatchEvent(new Event('change'))
   }
@@ -126,29 +205,35 @@ async function start(demo){
   socket=new WebSocket(location.origin.replace(/^http/,'ws')+'/room')
   socket.onopen=()=>send(host?{type:'create',relay:$('route').selectedIndex===1}:{type:'join',id:invite})
   socket.onmessage=e=>message(JSON.parse(e.data)).catch(error)
-  socket.onclose=()=>{status('Disconnected');cleanup()}
- }catch(e){cleanup();error(e)}
+  socket.onclose=()=>finish('closed')
+ }catch(e){error(e)}
 }
 function cleanup(){
  clearInterval(interval);$('copy').hidden=true;$('empty').hidden=false;track=null;original?.getTracks().forEach(t=>t.stop());stream?.getTracks().forEach(t=>t.stop())
- for(const pc of peers.values())pc.close();peers.clear()
+ for(const pc of peers.values()){clearTimeout(pc.grace);pc.onconnectionstatechange=null;pc.close()}peers.clear()
  relay?.disconnect();v.srcObject=null;c.hidden=true;for(const layer of $('stage').querySelectorAll('canvas'))layer.hidden=true
 }
 async function message(m){
- if(m.type==='error'){note(m.text);return}
+ if(attempt.ended)return
+ if(m.type==='error'){finish('room');return}
  if(m.type==='ready'){
   ice=m.ice
   if(m.relay){
    const {Room,RoomEvent,Track}=await import('livekit-client')
+   if(attempt.ended)return
    relay=new Room()
+   relay.on(RoomEvent.Disconnected,()=>finish('closed'))
    relay.on(RoomEvent.TrackSubscribed,t=>{if(t.kind==='video')track=t;tuneBuffer(t.receiver);received(t.mediaStreamTrack);status('Relay · Live')})
    await relay.connect(m.url,m.token)
+   if(attempt.ended){relay.disconnect();return}
    if(host){
     const pub=await relay.localParticipant.publishTrack(stream.getVideoTracks()[0],{source:Track.Source.ScreenShare,simulcast:false,screenShareEncoding:{maxBitrate:videoBudget(),maxFramerate:fpsLimit}})
     track=pub.track
     for(const a of stream.getAudioTracks())audioTrack=(await relay.localParticipant.publishTrack(a,{source:Track.Source.ScreenShareAudio,audioPreset:{maxBitrate:audioBudget},forceStereo:audioBudget>48000})).track
    }
   }
+  if(attempt.ended)return
+  attempt.mark('ready')
   if(host){
    count();$('copy').hidden=false
    const url=location.origin+'/#'+m.id
@@ -200,15 +285,28 @@ function peer(uid){
  const pc=new RTCPeerConnection({iceServers:ice});peers.set(uid,pc);pc.pending=[]
  pc.onicecandidate=e=>{if(!manual&&e.candidate)signal(uid,{candidate:e.candidate})}
  pc.ontrack=e=>{if(!syncing){tuneBuffer(e.receiver);received(e.track)}}
- pc.onconnectionstatechange=()=>{if(!host||manual)status('Direct · '+pc.connectionState);if(manual&&pc.connectionState==='connected'){
+ pc.onconnectionstatechange=()=>{
+  if(attempt.ended||peers.get(uid)!==pc)return
+  const state=pc.connectionState
+  clearTimeout(pc.grace)
+  attempt.mark(state)
+  if(host&&!manual){
+   if(state==='failed')note('A viewer lost connection. Ask them to reopen the room link.')
+   return
+  }
+  status('Direct · '+state)
+  if(state==='connected'){
    $('pair').hidden=true
-   if(!syncing)note(host?'Sharing directly with one friend. Leave room to stop.':'Connected. Enable sound when available. Native uses the browser’s own video scaling.')
-  }
-  if(manual&&['failed','closed'].includes(pc.connectionState)){
-   if(syncing)v.pause()
-   else cleanup()
-  }
-  if(pc.connectionState==='failed')note('Direct connection failed. Try a different network or a hosted room with TURN.')}
+   if(syncing)note('Playback link connected.')
+   else{
+    note(host?'Sharing directly with one friend. Leave room to stop.':'Connected. Native playback uses browser scaling.')
+    audioHint()
+   }
+  }else if(state==='disconnected'){
+   note('Connection interrupted. Waiting up to 15 seconds for recovery…')
+   pc.grace=setTimeout(()=>{if(pc.connectionState==='disconnected')finish('closed')},15000)
+  }else if(state==='failed'||state==='closed')finish(state)
+ }
  return pc
 }
 // Store numeric media metrics only. Never retain ICE details, peer IDs or SDP.
@@ -234,7 +332,7 @@ function saveSession(){
  const settings=host?{preset:$('rate').selectedOptions[0].textContent,targetFps:fpsLimit,videoBudget:videoBudget(),codec:$('codec').value}:undefined
 
  const a=document.createElement('a')
- const data={version:'0.8',role:host?'sender':'viewer',source,settings,runtime,samples:historySamples}
+ const data={version:'0.9.1',mode:syncing?'sync':manual?'pair':relay?'livekit':'direct',session:attempt.report(),role:host?'sender':'viewer',source:syncing?'local playback':source,settings:syncing?undefined:settings,runtime,samples:historySamples}
  a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))
  a.download='OpenStream-'+data.role+'.json'
  a.click()
@@ -244,13 +342,16 @@ $('saveStats').onclick=saveSession
 async function sample(){
  let rate=0,fps=0,rtt=0,drops=0,seen=false,next=new Map()
  if(syncing)return
- const details=[],video=[]
+ const details=[],video=[],routes=new Set()
  let captureFps
  let audioKbps=0,videoKbps=0
  const sources=relay?[['relay',host?track?.sender:track?.receiver],['sound',host?audioTrack?.sender:audioTrack?.receiver]]:[...peers]
  for(const [id,pc] of sources){
   if(!pc)continue
   const stats=await pc.getStats()
+  if(attempt.ended)return
+  const route=relay?'livekit':selectedRoute(stats)
+  if(route)routes.add(route)
   stats.forEach(s=>{
    if(host&&s.type==='media-source'&&s.kind==='video'){
     const key='capture:'+id+s.id
@@ -293,8 +394,10 @@ async function sample(){
  $('codecStats').hidden=!details.length
  $('codecStats').textContent=details.join('  /  ')
  prev=next
+ const path=[...routes].sort().join(' + ')
+ $('routeInfo').textContent=path?'Media path · '+path:''
  if(!seen&&historySamples.length){
-  $('logState').textContent='No live samples · Save before leaving'
+  $('logState').textContent='No live samples · Save before closing'
   $('flow').textContent='';$('warning').textContent=''
  }
  if(seen&&video.length){
@@ -312,32 +415,42 @@ async function sample(){
   slowSeconds=demoSource&&rtcFps<fpsLimit*.75?slowSeconds+1:0
   $('warning').textContent=slowSeconds>=3?(document.hidden?'Test pattern in background. Keep the sender visible.':'Test pattern below target. Keep both windows visible and check capture FPS.'):''
   const counters={drawFps,captureFps,presentedFps,hidden:document.hidden,gpuMs,webgpuFailure:renderMetrics.webgpuFailure,gpuTimer:renderMetrics.timer}
-  historySamples.push({ms,...counters,videoKbps:Math.round(videoKbps),audioKbps:Math.round(audioKbps),
+  historySamples.push({ms,path:path||undefined,...counters,videoKbps:Math.round(videoKbps),audioKbps:Math.round(audioKbps),
    maxRttMs:rtt?Math.round(rtt):undefined,video,mode:$('mode').value,requestedFilter:$('filter').value,
    display:$('render').textContent})
   $('saveStats').disabled=false
-  $('logState').textContent='Recording locally · '+Math.round((ms-historySamples[0].ms)/1000)+' s · Save before leaving'
+  $('logState').textContent='Recording locally · '+Math.round((ms-historySamples[0].ms)/1000)+' s · Save before closing'
  }
  const values=[v.videoWidth?v.videoWidth+' × '+v.videoHeight:'—',seen?Math.round(rate)+' kb/s':'—',fps||'—',host?(rtt?Math.round(rtt)+' ms':'—'):drops]
  $('stats').innerHTML=['INPUT',host?'MEDIA UP':'MEDIA IN','RTC FPS',host?'MAX RTT':'DROPPED'].map((x,i)=>'<div><small>'+x+'</small>'+values[i]+'</div>').join('')
 }
 $('route').onchange=()=>{$('codecLabel').hidden=$('route').selectedIndex===1}
 $('share').onclick=()=>start(false);$('demo').onclick=()=>start(true)
-$('stop').onclick=()=>{location.hash="";location.reload()}
+$('stop').onclick=()=>finish('left')
 $('full').onclick=()=>$('stage').requestFullscreen()
 renderer(v,c,$('mode'),$('split'),$('render'),$('filter'),createGPU,renderMetrics)
 let sampling=false
-setInterval(async()=>{
+const poll=setInterval(async()=>{
  if(sampling)return
  sampling=true
  try{await sample()}catch(e){console.warn(e)}finally{sampling=false}
 },1000)
+if(history.state?.prefs){
+ const prefs=history.state.prefs
+ history.replaceState(null,'',location.pathname)
+ for(const id of controls){
+  const el=$(id)
+  if(typeof prefs[id]==='boolean')el.checked=prefs[id]
+  else if([...el.options||[]].some(o=>o.value===prefs[id]))el.value=prefs[id]
+  el.dispatchEvent(new Event('change',{bubbles:true}))
+ }
+}
 if(!host){previewControls();$('title').textContent='Viewer';$('mode').value='Native';$('mode').dispatchEvent(new Event('change'));start()}
 
 // Manual one-to-one signaling. Only connection metadata goes in the files.
 let pairPC,channel,lastState,syncTimer,objectUrl
 function setupPair(isHost,local){
- host=isHost;manual=true;syncing=local
+ host=isHost;manual=true;syncing=local;attempt.mark('pairing')
  previewControls()
  if(local){$('saveStats').hidden=true;$('diagnostics').hidden=true}
  $('sender').hidden=true;$('pair').hidden=false;$('stop').hidden=false
@@ -425,7 +538,7 @@ function attach(dc){
   if(host&&!syncTimer){broadcast();syncTimer=setInterval(broadcast,2000)}
  }
  dc.onopen=opened;if(dc.readyState==='open')opened()
- dc.onclose=()=>{clearInterval(syncTimer);clearTimeout(probeTimer);v.pause();note('Playback link closed.')}
+ dc.onclose=()=>finish('closed')
  dc.onmessage=e=>{
   const received=performance.now()
   if(typeof e.data!=='string'||e.data.length>512)return
@@ -449,14 +562,16 @@ async function describe(pc,budget){
   const timer=setTimeout(done,7000)
   pc.onicegatheringstatechange=()=>{if(pc.iceGatheringState==='complete'){clearTimeout(timer);done()}}
  })
+ if(attempt.ended)return
  const desc=pc.localDescription
- if(!desc.sdp.includes('a=candidate:'))throw Error('No network route. Try another browser or hosted mode.')
+ if(!desc.sdp.includes('a=candidate:'))return finish('route')
  const a=$('download')
  a.href=URL.createObjectURL(new Blob([JSON.stringify({format:'OpenStream3',sync:syncing,description:desc.toJSON(),videoPlan:pc.videoPlan,audioBudget})],{type:'application/json'}))
  a.download=host?'OpenStream-invite.json':'OpenStream-reply.json'
  a.hidden=false;a.textContent=host?'Save invite':'Save reply'
  $('answer').hidden=!host
  if(pc.connectionState==='connected')return
+ attempt.mark(host?'invite-ready':'reply-ready')
  status('Waiting for friend')
  note(host?'Send the invite file privately. Keep this window open and open the reply your friend sends back.':'Send the reply file back privately. Leave this window open.')
 }
@@ -470,15 +585,20 @@ $('join').onclick=$('answer').onclick=()=>$('incoming').click()
 $('incoming').onchange=async()=>{
  try{
   const file=$('incoming').files[0];if(!file)return
+  if(!pairPC){host=false;manual=true}
+  attempt.mark('reading-file')
   $('incoming').value=''
   if(file.size>65536)throw Error('Unexpected file size')
   const m=JSON.parse(await file.text()),reply=!!pairPC
   if(m.format!=='OpenStream3'||typeof m.sync!=='boolean'||m.description?.type!==(reply?'answer':'offer')||typeof m.description.sdp!=='string')throw Error('Select the correct OpenStream connection file.')
   if(m.sync&&/^(m=audio|m=video)/m.test(m.description.sdp))throw Error('Sync accepts only playback commands.')
   if(reply&&m.sync!==syncing)throw Error('Wrong reply type.')
+  if(attempt.ended)return
   if(!reply)setupPair(false,m.sync)
+  if(reply)attempt.mark('reply-loaded')
   await pairPC.setRemoteDescription(m.description)
+  if(attempt.ended)return
   if(!reply){if(!syncing)await planAnswer(pairPC,m.videoPlan);await describe(pairPC,m.audioBudget)}
   else{$('pair').hidden=true;note('Reply loaded. Waiting for the connection.')}
- }catch(e){error(e)}
+ }catch(e){finish('file')}
 }

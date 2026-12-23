@@ -1,5 +1,11 @@
 # Developing and hosting OpenStream
 
+## 0.9.1 checks
+
+Run `npm test` for the existing suite plus session tests. The new browser checks use local fake video and simulate route denial, a cancelled picker, an invalid file, temporary interruption, failed peer, capture ending, manual exit and a second Pair. The route unit check uses synthetic candidate statistics. A real TURN relay is still unverified.
+
+Session events use page-relative times. The viewer’s replyReadyToFrameMs includes manual reply transfer time. It cannot measure screen latency. The most recent 100 stage changes are retained alongside the full live sample list. Never export raw network records, identifiers, URLs or file content.
+
 ## Reproducing the 0.8 checks
 
 Install Playwright Firefox and Chromium. Run `node pattern.test.js` for the Firefox preview and `BROWSER=firefox node cadence.test.js` for the isolated canvas comparison. Set OLD_CLIENT to an extracted 0.7 public/client.js path to repeat the original preview test. Run `DURATION=68000 node stream08.test.js` to check a longer Chromium session and JSON export. Run `node gpu.test.js` to inspect GPU negotiation and recorded fallback diagnostics. These environment variable examples use Linux shell syntax.
@@ -87,6 +93,7 @@ References: [FSR](https://gpuopen.com/fidelityfx-superresolution/), [DLSS guide]
 
 ## Release history
 
+- **0.9.1** End reports, retry, audio guidance, selected transport and offline diagnostic comparison.
 - **0.8** Firefox demo cadence fix, opt-in sender enhancement, full live session stats and WebGPU diagnostics.
 - **0.7** Ultra Saver and Text presets, Clean filtering, budget preview, local diagnostics and extended benchmarks.
 - **0.6** Native sender size limits, stereo Opus at higher budgets, matching audio and video buffer targets, H.265 where advertised, Edge filter, experimental WebGPU Fast.
