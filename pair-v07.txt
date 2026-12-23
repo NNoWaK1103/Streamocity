@@ -1,0 +1,5 @@
+ultra [{"kind":"audio","kbps":48,"energy":4.479999999999949},{"kind":"video","width":640,"height":480,"fps":20,"kbps":317}] AV1 · Decode 0.75 ms/frame · buffer 6 ms
+text [{"kind":"audio","kbps":49,"energy":4.479999999999949},{"kind":"video","width":1280,"height":720,"fps":19,"kbps":416}] VP8 · Decode 2.74 ms/frame · buffer 4 ms
+PASS all
+ultra [{"kind":"audio","kbps":48,"energy":4.489999999999949},{"kind":"video","width":640,"height":480,"fps":20,"kbps":305}] AV1 · Decode 2.01 ms/frame · buffer 6 ms
+text [{"kind":"audio","kbps":48,"energy":4.489999999999949},{"kind":"video","width":1280,"height":720,"fps":20,"kbps":410}] VP8 · Decode 2.39 ms/frame · buffer 7 ms

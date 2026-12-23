@@ -1,0 +1,6 @@
+{"choice":"browser","actual":"video/VP8","width":854,"height":480,"kbps":590,"fps":23.7,"encode":9.59,"decode":2.03,"drops":0}
+{"choice":"H264","actual":"video/H264","width":854,"height":480,"kbps":189,"fps":23.8,"encode":3.94,"decode":1.19,"drops":0}
+{"choice":"VP9","actual":"video/VP9","width":854,"height":480,"kbps":331,"fps":23,"encode":8.25,"decode":2.44,"drops":0}
+{"choice":"AV1","actual":"video/AV1","width":854,"height":480,"kbps":193,"fps":23.5,"encode":4.18,"decode":2.19,"drops":0}
+{"choice":"VP8","actual":"video/VP8","width":854,"height":480,"kbps":596,"fps":22.9,"encode":9.41,"decode":2.36,"drops":0}
+{"choice":"auto","actual":"video/VP8","width":854,"height":480,"kbps":551,"fps":23.7,"encode":8.88,"decode":2.12,"drops":0}

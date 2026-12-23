@@ -1,0 +1,3 @@
+{"preset": "Ultra Saver", "choice": "preset", "actual": "video/AV1", "width": 854, "height": 480, "kbps": 189, "fps": 24, "encode": 1.92, "decode": 0.69, "drops": 0}
+{"preset": "Text", "choice": "preset", "actual": "video/VP8", "width": 1280, "height": 720, "kbps": 574, "fps": 24, "encode": 2.92, "decode": 1.92, "drops": 0}
+{"preset": "Movie", "choice": "preset", "actual": "video/VP8", "width": 854, "height": 480, "kbps": 594, "fps": 23.9, "encode": 3.88, "decode": 1.29, "drops": 0}

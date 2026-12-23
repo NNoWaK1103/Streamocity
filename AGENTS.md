@@ -1,0 +1,2 @@
+# OpenStream development
+Prioritize stable delivery, low delay and low sender upload. Preserve native playback and keep rendering on decoded frame callbacks. Avoid per-frame CPU pixel readbacks. Measure before changing defaults. Never include credentials or invite URLs in telemetry. Run npm ci, npm run build and npm test with Chromium installed. Rebuild both shipped bundles when changing source. Report actual received dimensions separately from canvas dimensions. Keep the Windows launcher and browser on one client.

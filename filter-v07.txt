@@ -1,0 +1,24 @@
+VP9 600 motion Container kbps 597
+Linear 25.308 dB
+Fast 25.141 dB
+Detail 25.115 dB
+Edge 25.175 dB
+Clean 25.325 dB
+AV1 350 motion Container kbps 347
+Linear 25.334 dB
+Fast 25.169 dB
+Detail 25.144 dB
+Edge 25.203 dB
+Clean 25.351 dB
+AV1 350 noise Container kbps 330
+Linear 29.477 dB
+Fast 29.477 dB
+Detail 29.485 dB
+Edge 29.494 dB
+Clean 29.487 dB
+VP9 350 noise Container kbps 321
+Linear 29.925 dB
+Fast 29.922 dB
+Detail 29.928 dB
+Edge 29.928 dB
+Clean 29.926 dB

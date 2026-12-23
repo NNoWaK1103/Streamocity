@@ -1,0 +1,42 @@
+name: Stream test
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium firefox
+      - run: npm test
+      - run: REAL=1 npm test
+      - run: npm run watchtest
+      - run: npm run resize
+      - run: node pattern.test.js
+      - run: node stream08.test.js
+      - run: STEREO=96000 PAIR_CODEC=VP8 npm run watchtest
+      - run: npm run codectest
+      - run: MOCK_COMMON=VP9 CHOICES=auto npm run codectest
+      - run: SYNC_ONLY=1 DELAY_MS=180 npm run watchtest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OpenStream-Windows
+          path: |
+            Start.cmd
+            public
+            host.cjs
+            README.md
+            DEVELOPMENT.md
+            *-v07.*
+            quality-*.csv
+            RESULTS.md
+            codec-results.jsonl
+            codec-v06.jsonl
+            quality.csv
+            quality-v03.csv
+            NOTICES.txt

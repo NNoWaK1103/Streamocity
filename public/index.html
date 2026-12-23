@@ -1,0 +1,31 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OpenStream</title><link rel="stylesheet" href="/style.css">
+<header><strong><b>◩</b> OpenStream 0.8</strong><span id="status">Ready</span></header>
+<main><aside><small>CHANNEL</small><h3 id="channel"># Screen room</h3>
+<section id="sender"><label>Video preset<select id="rate">
+<option value="350000" data-size="360" data-fps="24">Saver · 360p24 · 350k</option>
+<option value="ultra" data-rate="350000" data-size="480" data-fps="24">Ultra Saver · 480p24 · 350k</option>
+<option value="text" data-rate="600000" data-size="720" data-fps="24">Text · 720p24 · 600k</option>
+<option value="600000" data-size="480" data-fps="24" selected>Movie · 480p24 · 600k</option>
+<option value="650000" data-size="720" data-fps="12">Slides · 720p12 · 650k</option>
+<option value="1000000" data-size="720" data-fps="24">HD · 720p24 · 1M</option>
+<option value="1200000" data-size="480" data-fps="30">Motion · 480p30 · 1.2M</option></select></label>
+<label><input id="adaptive" type="checkbox"> Allow lower resolution for motion</label>
+<label><input id="audio" type="checkbox" checked> Request shared audio</label>
+<label id="soundBudget">Audio budget<select id="audioRate"><option value="48000">Saver · 48 kbps</option><option value="64000">Stereo · 64 kbps</option><option value="96000">Stereo · 96 kbps</option></select></label>
+<label>Delivery<select id="route"><option>Direct · room link</option><option>Relay · needs LiveKit</option><option>Pair · two PCs</option></select></label>
+<label id="codecLabel">Video codec<select id="codec"><option value="auto">Auto · low power</option><option value="browser">Browser default</option><option value="H264">Prefer H.264</option><option value="H265" hidden>Prefer H.265</option><option value="VP8">Prefer VP8</option><option value="VP9">Prefer VP9</option><option value="AV1">Prefer AV1</option></select></label>
+<small id="budget"></small><button id="share">Share screen</button><button id="demo">Run test stream</button>
+<hr><small>WATCH TOGETHER</small><button id="sync">Sync local movies</button>
+<button id="join">Open friend’s invite</button>
+<p>Pair and Sync use invitation files and Google STUN. Exchange files privately with a trusted friend. Your IP may be visible.</p></section>
+<section hidden id="pair"><a id="download" hidden>Save invite</a><button id="answer" hidden>Open reply</button><input type="file" hidden id="incoming" accept=".json"></section>
+<button hidden id="movie">Choose my movie</button><input hidden type="file" id="media" accept="video/*">
+<label hidden id="bufferControl">Playback buffer<select id="buffer"><option value="">Adaptive</option><option value="40">Low delay · 40 ms</option><option value="100">Smooth · 100 ms</option></select></label><button hidden id="sound">Enable sound</button>
+<button hidden id="copy">Copy viewer link</button><button hidden id="stop">Leave room</button>
+<label id="previewControl" hidden><input type="checkbox" id="preview"> Allow sender preview filters</label><section id="filters" hidden><hr><small>LOCAL DISPLAY</small><label>Enhancement<select id="mode"><option>Auto</option><option>Native</option><option>720p</option><option>1080p</option></select></label>
+<label>Upscaling filter<select id="filter"><option value="Fast">Fast · low power</option><option value="Detail">Detail · text &amp; edges</option><option value="Clean">Clean · compressed video</option><option value="Edge">Edge · single pass</option><option value="GPU">WebGPU Fast · beta</option></select></label>
+<label><input type="checkbox" id="split"> Compare halves</label><p id="render">Waiting for video</p>
+</section></aside><article><div class="top"><h2 id="title">Stream monitor</h2><button id="saveStats" disabled>Save session stats</button><button id="full">Full screen ↗</button></div>
+<div id="stage"><video playsinline autoplay muted></video><canvas hidden></canvas><div id="empty"><b>◩</b><h2>Ready to share</h2><p>Choose a window or try a moving test pattern.</p></div></div>
+<div id="diagnostics"><span id="logState">Stats start when live video connects</span><p id="flow"></p><p id="warning"></p><p id="gpuInfo"></p></div><div id="stats"></div><p id="codecStats" hidden></p><p id="note">For a remote friend, choose Pair · two PCs. Select a browser tab and share its audio. For matching local files use Sync local movies.</p>
+</article></main><script type="module" src="/client.js"></script></html>

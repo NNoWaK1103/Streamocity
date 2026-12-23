@@ -1,0 +1,26 @@
+{
+  "name": "openstream",
+  "version": "0.8.0",
+  "description": "",
+  "main": "server.js",
+  "scripts": {
+    "test": "node pipeline.test.js && node codec.unit.js && node bench.js && node scale.test.js && node test.js",
+    "start": "node server.js",
+    "build": "esbuild app.js --bundle --minify --format=esm --splitting --entry-names=client --chunk-names=relay-[name] --outdir=public && esbuild server.js --bundle --platform=node --outfile=host.cjs",
+    "watchtest": "node watch.test.js",
+    "codectest": "node codec.test.js",
+    "resize": "node resize.test.js",
+    "gputest": "node gpu.test.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "UNLICENSED",
+  "type": "module",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "livekit-client": "^2.26.3",
+    "livekit-server-sdk": "^2.21.0",
+    "playwright": "^1.66.1",
+    "ws": "^8.23.4"
+  }
+}

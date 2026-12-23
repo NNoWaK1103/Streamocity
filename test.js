@@ -1,0 +1,58 @@
+import {chromium} from 'playwright'
+import {spawn} from 'node:child_process'
+import assert from 'node:assert/strict'
+import {once} from 'node:events'
+const server=spawn(process.execPath,['host.cjs'],{env:{...process.env,PORT:'4781'}})
+let browser
+const errors=[]
+try{
+ server.stderr.pipe(process.stderr);await once(server.stdout,'data');console.log('ready')
+ browser=await chromium.launch({executablePath:process.env.CHROME,args:['--use-fake-device-for-media-stream','--allow-loopback-in-peer-connection','--disable-features=WebRtcHideLocalIpsWithMdns','--enable-unsafe-swiftshader','--disable-background-timer-throttling','--disable-backgrounding-occluded-windows','--auto-select-desktop-capture-source=OpenStream','--use-fake-ui-for-media-stream']})
+ console.log('browser');const h=await browser.newPage(),v=await browser.newPage()
+ for(const page of [h,v]){page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>console.log(m.text()));page.setDefaultTimeout(12000)}
+ console.log('pages');await h.goto('http://127.0.0.1:4781/')
+ for(const page of [h,v]){if(page===v)await v.goto("http://127.0.0.1:4781/");await page.context().grantPermissions(["camera"])}
+ assert(await h.isVisible('#saveStats')&&await h.isDisabled('#saveStats'))
+ await h.selectOption('#rate','ultra')
+ assert.equal(await h.inputValue('#codec'),'AV1')
+ assert.match(await h.innerText('#budget'),/398/)
+ await h.selectOption('#rate','600000')
+ assert.equal(await h.inputValue('#codec'),'auto')
+ await h.click(process.env.REAL?'#share':'#demo')
+ await h.waitForSelector('#copy')
+ assert(await h.isHidden('#filters'))
+ await h.check("#preview");await h.selectOption("#mode","1080p");await h.waitForFunction(()=>document.querySelector("canvas").height===1080);console.log("1080p source render passed");await h.uncheck("#preview");assert.equal(await h.inputValue("#mode"),"Native")
+ await v.goto("about:blank");await v.goto(await h.getAttribute('#copy','data-link'))
+ await v.selectOption('#mode','1080p')
+ await v.check('#split')
+ await v.waitForFunction(()=>document.querySelector('canvas').width===1920&&document.querySelector('#stats').innerText.includes('kb/s'))
+ await v.waitForFunction(()=>document.querySelector("video").videoHeight===480,null,{timeout:6000}).catch(()=>{})
+ const data=await v.evaluate(()=>{const v=document.querySelector('video'),c=document.querySelector('canvas');return [v.videoWidth,v.videoHeight,c.width,c.height,document.querySelector('#stats').innerText]})
+ console.log(data)
+ assert(data[0]<=854&&data[1]<=480&&data[1]>0&&data[3]===1080)
+ assert.equal(await v.evaluate(()=>performance.getEntriesByType('resource').some(e=>e.name.includes('relay-livekit'))),false)
+ await v.selectOption('#filter','Clean')
+ await v.waitForFunction(()=>document.querySelector('#render').textContent.includes('Clean')&&!document.querySelector('canvas').hidden)
+ const [download]=await Promise.all([v.waitForEvent('download'),v.click('#saveStats')])
+ const log=JSON.parse((await import('node:fs')).readFileSync(await download.path(),'utf8'))
+ assert.equal(log.role,'viewer')
+ assert(log.samples.some(s=>s.videoKbps>0&&s.video.some(t=>t.height>0&&t.height<=480)))
+ assert(!/candidate:|sdp|ice-pwd|https?:|127\.0\.0\.1/i.test(JSON.stringify(log)))
+ await v.selectOption('#filter','Detail')
+ await v.waitForFunction(()=>document.querySelector('#render').textContent.includes('Detail')&&!document.querySelector('canvas').hidden)
+ await v.selectOption('#mode','720p')
+ await v.waitForFunction(()=>document.querySelector('canvas').height===720)
+ await v.selectOption('#filter','Fast')
+ await v.waitForFunction(()=>document.querySelector('#render').textContent.includes('Fast'))
+ await v.selectOption('#mode','Native')
+ await v.waitForSelector('canvas',{state:'hidden'})
+ await v.setViewportSize({width:1500,height:950})
+ await v.selectOption('#mode','Auto');await v.waitForSelector('canvas',{state:'visible'})
+ await v.setViewportSize({width:430,height:750})
+ await v.waitForFunction(()=>document.querySelector('canvas').hidden&&document.querySelector('#render').textContent.includes('no enlargement'))
+ await v.setViewportSize({width:1500,height:950})
+ await v.waitForSelector('canvas',{state:'visible'})
+ await h.close()
+ await v.waitForFunction(()=>document.querySelector('#status').innerText==='Disconnected')
+ assert.deepEqual(errors,[]);console.log('PASS')
+}finally{await browser?.close();server.kill()}
