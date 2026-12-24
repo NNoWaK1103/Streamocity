@@ -1,4 +1,5 @@
 import {state,set,changed,toast,hooks,pref} from './store.js'
+import {forget,isPrivate,lapse,open as reveal,openAll,seal} from './secret.js'
 // Ends requests that are stuck on a connection found to be dead.
 let line=new AbortController()
 const until=ms=>{const t=AbortSignal.timeout?.(ms);return t&&AbortSignal.any?AbortSignal.any([t,line.signal]):t}
@@ -8,7 +9,7 @@ export async function call(method,path,body,limit=30000){
  catch{throw Object.assign(Error('Cannot reach the server'),{offline:true})}
  const data=await r.json().catch(()=>({}))
  if(!r.ok){
-  if(r.status===401&&state.phase==='app')signedOut()
+  if(r.status===401&&state.phase==='app'){lapse();signedOut()}
   throw Object.assign(Error(data.error||'Something went wrong'),{status:r.status})
  }
  return data
@@ -34,7 +35,7 @@ export function connect(){
  s.onclose=e=>{
   if(s!==socket||s.ended)return
   s.ended=true;set({connected:false});hooks.event.offline?.()
-  if(e.code===4001)return signedOut()
+  if(e.code===4001){lapse();return signedOut()}
   later()
  }
  // The browser's spare connections died too, and it would try them one by one. Using them all at once clears them out.
@@ -53,6 +54,7 @@ export async function boot(){
  try{await call('GET','/me');connect()}
  catch(e){
   if(e.offline){setTimeout(boot,2000);return}
+  if(e.status===401)lapse()
   try{set({setup:await call('GET','/setup'),phase:'auth'})}catch{setTimeout(boot,2000)}
  }
 }
@@ -61,7 +63,7 @@ export async function signIn(path,body){const r=await call('POST',path,body);if(
 // Signing out hides everything at once, but counts only when the server confirms it. Until then this browser
 // still holds a working session, so the wish is remembered and a reload does not open the account again.
 let ending
-export function signOut(){pref.set('leaving',true);return leave()}
+export function signOut(){pref.set('leaving',true);forget();return leave()}
 export async function leave(){
  clearTimeout(ending);if(state.phase!=='leaving')signedOut('leaving')
  set({leaving:''})
@@ -114,7 +116,7 @@ const events={
   else if(mentions.includes(state.me))c.mentions++
   for(const f of hooks.message)f(m,c,mentions.includes(state.me))
  },
- edit(d){patch(d,m=>({...m,content:d.content,edited:d.edited}))},
+ edit(d){patch(d,m=>({...m,content:d.content,sealed:d.sealed,...(d.sealed?{secret:d.secret,lock:d.lock,bad:d.bad}:{}),edited:d.edited}))},
  pin(d){patch(d,m=>({...m,pinned:d.pinned}))},
  delete(d){const box=state.messages.get(d.channel);if(box)box.list=box.list.filter(m=>m.id!==d.id)},
  reaction(d){patch(d,m=>{
@@ -140,7 +142,19 @@ const events={
  read({channel,message}){const c=state.channels.get(channel);if(c){c.read=Math.max(c.read,message);if(c.read>=c.last)c.mentions=0}}
 }
 export function patch(d,fn){const box=state.messages.get(d.channel);if(box)box.list=box.list.map(m=>m.id===d.id?fn(m):m)}
-function receive(type,data){(events[type]??hooks.event[type])?.(data);changed()}
+const apply=(type,data)=>{(events[type]??hooks.event[type])?.(data);changed()}
+// Encrypted messages take a moment to open. Everything behind them waits, so the order never changes.
+let queue=null
+function receive(type,data){
+ const secret=type==='message'?data.message.sealed:type==='edit'&&data.sealed
+ if(!queue&&!secret)return apply(type,data)
+ const s=socket,mine=queue=(queue??Promise.resolve()).then(async()=>{
+  if(type==='message'&&secret)data={...data,message:await reveal(data.message)}
+  // An edit says only what changed. The rest of what its writer signed is compared with the message on screen.
+  if(type==='edit'&&secret){const old=state.messages.get(data.channel)?.list.find(m=>m.id===data.id);if(old)data={...data,...await reveal({...old,sealed:data.sealed,edited:data.edited})}}
+  if(s===socket)apply(type,data)
+ }).catch(reportError).finally(()=>{if(queue===mine)queue=null})
+}
 
 // --- Navigation and history
 export function openServer(id){
@@ -164,7 +178,7 @@ export async function load(id,around){
  state.messages.set(id,box);changed()
  try{
   const d=await call('GET',`/channels/${id}/messages?limit=50${around?'&around='+around:''}`)
-  learn(d.users)
+  learn(d.users);d.messages=await openAll(d.messages)
   const known=new Set(d.messages.map(m=>m.id)),last=state.channels.get(id)?.last??0
   // Messages that arrived while loading are kept unless this is an older window.
   box.live=!around||!d.messages.length||d.messages.at(-1).id>=last
@@ -176,14 +190,14 @@ export async function load(id,around){
 export async function older(id){
  const box=state.messages.get(id);if(!box||box.loading||!box.more||!box.list.length)return
  box.loading=true
- try{const d=await call('GET',`/channels/${id}/messages?limit=50&before=${box.list[0].id}`);learn(d.users);box.list=[...d.messages,...box.list];box.more=d.messages.length===50}catch(e){toast(e.message)}
+ try{const d=await call('GET',`/channels/${id}/messages?limit=50&before=${box.list[0].id}`);learn(d.users);d.messages=await openAll(d.messages);box.list=[...d.messages,...box.list];box.more=d.messages.length===50}catch(e){toast(e.message)}
  box.loading=false;changed()
 }
 export async function newer(id){
  const box=state.messages.get(id);if(!box||box.loading||box.live||!box.list.length)return
  box.loading=true
  try{
-  const d=await call('GET',`/channels/${id}/messages?limit=50&after=${box.list.at(-1).id}`);learn(d.users)
+  const d=await call('GET',`/channels/${id}/messages?limit=50&after=${box.list.at(-1).id}`);learn(d.users);d.messages=await openAll(d.messages)
   box.list=[...box.list,...d.messages]
   box.live=d.messages.length<50&&(box.list.at(-1)?.id??0)>=(state.channels.get(id)?.last??0)||!d.messages.length
  }catch(e){toast(e.message)}
@@ -205,7 +219,9 @@ export async function post(id,content,extra={},again){
  if(!box.live)load(id)
  p.offline=false
  try{
-  const d=await call('POST',`/channels/${id}/messages`,{content:p.content,nonce:p.nonce,...p.extra})
+  const {sealedFiles,forwarded,...extra}=p.extra,secret=isPrivate(state.channels.get(id))
+  const body=secret?{...extra,poll:extra.poll&&{...extra.poll,options:extra.poll.options.map((_,i)=>String(i+1))},sealed:await seal(id,{text:p.content,reply:extra.reply,files:sealedFiles,poll:extra.poll?.options,forward:forwarded},p.nonce)}:{content:p.content,...extra}
+  const d=await call('POST',`/channels/${id}/messages`,{nonce:p.nonce,...body});d.message=await reveal(d.message)
   // The first try may have arrived after all, and its event is long gone.
   const now=state.messages.get(id)
   if(again&&now?.pending.includes(p)){now.pending=now.pending.filter(x=>x!==p);if(now.live&&!now.list.some(m=>m.id===d.message.id))now.list=[...now.list,d.message].sort((a,b)=>a.id-b.id);changed()}
@@ -218,6 +234,15 @@ async function resend(){
  sending=true
  for(const [id,box] of [...state.messages])for(const p of box.pending)if(p.offline&&state.connected){if(Date.now()-p.time<540000)await post(id,'',{},p);else{p.error='Not sent';p.offline=false;changed()}}
  sending=false
+}
+export async function edit(m,text){
+ try{
+  const c=state.channels.get(m.channel)
+  if(isPrivate(c)){// Files from before encryption keep their place, without a key.
+   const {files,reply,id,forward}=m.secret??{files:m.files?.map(f=>({...f,key:''}))};await call('PATCH','/messages/'+m.id,{sealed:await seal(m.channel,{text,files,reply:reply??m.reply?.id,forward},id??crypto.randomUUID())})}
+  else await call('PATCH','/messages/'+m.id,{content:text})
+  return true
+ }catch(e){toast(e.message);return false}
 }
 export function discard(id,p){const box=state.messages.get(id);if(box)box.pending=box.pending.filter(x=>x!==p);changed()}
 let typed=0

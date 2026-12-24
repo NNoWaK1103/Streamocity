@@ -4,6 +4,8 @@ import {extras} from './messages.jsx'
 import {P,can} from './model.js'
 import {call} from './api.js'
 import {Icon,IconButton} from './ui.jsx'
+import {slots} from './slots.js'
+import {isPrivate,sealFile} from './secret.js'
 const trays=new Map(),LIMIT=2048
 export const size=n=>n<1024?n+' B':n<1048576?Math.round(n/1024)+' KB':(n/1048576).toFixed(1)+' MB'
 const encode=(canvas,type,q)=>new Promise(r=>canvas.toBlob(r,type,q))
@@ -40,8 +42,8 @@ async function steady(t,job){
   catch(e){if(!e.offline||t.gone||tries>=40)throw e;t.waiting=true;changed();await pause(Math.min(15000,1000*2**tries))}
  }
 }
-async function upload(channel,t,{blob,width,height}){
- const {id}=await steady(t,()=>call('POST',`/channels/${channel}/uploads`,{size:blob.size,name:t.name,width,height}));t.upload=id
+async function upload(channel,t,{blob,width,height},name=t.name){
+ const {id}=await steady(t,()=>call('POST',`/channels/${channel}/uploads`,{size:blob.size,name,width,height}));t.upload=id
  let from=0,ask=false
  for(;;){
   const r=await steady(t,async()=>{
@@ -58,7 +60,10 @@ function begin(channel,t){
  t.job=(async()=>{
   const p=await prepare(t.source);t.size=p.blob.size
   if(p.blob.type.startsWith('image/')&&!t.preview)t.preview=URL.createObjectURL(p.blob)
-  t.file=await turn(()=>upload(channel,t,p))
+  if(!isPrivate(state.channels.get(channel))){t.file=await turn(()=>upload(channel,t,p));return}
+  // The server gets scrambled bytes and the name "file". The real name and the key go inside the message.
+  const {blob,key}=await sealFile(p.blob),file=await turn(()=>upload(channel,t,{blob},'file'))
+  t.secret={id:file.id,name:t.name,type:p.blob.type,size:p.blob.size,width:p.width,height:p.height,key};t.file=file
  })().catch(e=>{t.error=e.offline?'Could not reach the server':e.message}).finally(changed)
 }
 export function add(channel,list){
@@ -87,17 +92,20 @@ extras.composer.push({
   const tray=trays.get(channel.id)??[];if(!tray.length)return
   if(tray.some(t=>t.error)){toast('Try the failed attachment again, or remove it');return false}
   if(tray.some(t=>!t.file)){toast('Still uploading. Try again in a moment.');return false}
-  extra.files=tray.map(t=>t.file.id);for(const t of tray)if(t.preview)URL.revokeObjectURL(t.preview);trays.delete(channel.id)
+  extra.files=tray.map(t=>t.file.id);if(tray[0].secret)extra.sealedFiles=tray.map(t=>t.secret);for(const t of tray)if(t.preview)URL.revokeObjectURL(t.preview);trays.delete(channel.id)
  }
 })
 hooks.sync.push(d=>{if(!d){for(const tray of trays.values())for(const t of tray){t.gone=true;t.xhr?.abort()}trays.clear()}})
-function Viewer({f}){const ref=useRef();useEffect(()=>{ref.current.showModal()},[]);const close=()=>set({modal:null});return <dialog ref={ref} class="viewer" aria-label={f.name} onCancel={e=>{e.preventDefault();close()}} onClick={close}><img src={'/api/files/'+f.id} alt={f.name}/><p><span>{f.name}</span><a href={`/api/files/${f.id}?download`} download={f.name} onClick={e=>e.stopPropagation()}>Download</a><IconButton icon="close" label="Close" onClick={close}/></p></dialog>}
-extras.body.push(({m})=>m.files?<div class="files">{m.files.map(f=>{
- const url='/api/files/'+f.id,kind=f.type.split('/')[0]
- if(/^Voice message \d+ s\.(webm|m4a)$/.test(f.name)&&/^(audio|video)$/.test(kind))return <div class="voice-message" key={f.id}><Icon name="mic"/><audio src={url} controls preload="metadata" aria-label={f.name}/><small>{f.name.match(/\d+/)[0]} s</small></div>
- if(kind==='image'){const k=f.width?Math.min(1,420/f.width,320/f.height):0;return <button type="button" class="image" key={f.id} aria-label={`Open ${f.name}`} onClick={()=>set({modal:()=><Viewer f={f}/>})}><img src={url} alt={f.name} loading="lazy" width={k?Math.round(f.width*k):undefined} height={k?Math.round(f.height*k):undefined}/></button>}
- if(kind==='video')return <video key={f.id} src={url} controls preload="metadata" playsinline/>
- return <div class="file" key={f.id}><Icon name="file"/><div><a href={url+'?download'} download={f.name}>{f.name}</a><small>{size(f.size)}</small>{kind==='audio'&&<audio src={url} controls preload="none"/>}</div></div>})}</div>:null)
+function Viewer({f}){const ref=useRef();useEffect(()=>{ref.current.showModal()},[]);const close=()=>set({modal:null});return <dialog ref={ref} class="viewer" aria-label={f.name} onCancel={e=>{e.preventDefault();close()}} onClick={close}><img src={f.url??'/api/files/'+f.id} alt={f.name}/><p><span>{f.name}</span><a href={f.url??`/api/files/${f.id}?download`} download={f.name} onClick={e=>e.stopPropagation()}>Download</a><IconButton icon="close" label="Close" onClick={close}/></p></dialog>}
+// Encrypted files come with an address of their own, made on this device.
+function Shown({f}){
+ const url=f.url??'/api/files/'+f.id,down=f.url??url+'?download',kind=f.type.split('/')[0]
+ if(/^Voice message \d+ s\.(webm|m4a)$/.test(f.name)&&/^(audio|video)$/.test(kind))return <div class="voice-message"><Icon name="mic"/><audio src={url} controls preload="metadata" aria-label={f.name}/><small>{f.name.match(/\d+/)[0]} s</small></div>
+ if(kind==='image'){const k=f.width?Math.min(1,420/f.width,320/f.height):0;return <button type="button" class="image" aria-label={`Open ${f.name}`} onClick={()=>set({modal:()=><Viewer f={f}/>})}><img src={url} alt={f.name} loading="lazy" width={k?Math.round(f.width*k):undefined} height={k?Math.round(f.height*k):undefined}/></button>}
+ if(kind==='video')return <video src={url} controls preload="metadata" playsinline/>
+ return <div class="file"><Icon name="file"/><div><a href={down} download={f.name}>{f.name}</a><small>{size(f.size)}</small>{kind==='audio'&&<audio src={url} controls preload="none"/>}</div></div>
+}
+extras.body.push(({m})=>m.files&&!m.lock&&!m.bad?<div class="files">{m.files.map(f=>f.key?<slots.unlock key={f.id} f={f}>{g=><Shown f={g}/>}</slots.unlock>:<Shown key={f.id} f={f}/>)}</div>:null)
 // Square crop for avatars and server icons.
 export async function uploadPicture(path,file){
  const img=await createImageBitmap(file).catch(()=>{throw Error('That picture could not be read')}),n=Math.min(img.width,img.height),c=document.createElement('canvas');c.width=c.height=Math.min(256,n)

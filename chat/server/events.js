@@ -1,5 +1,6 @@
 import {need,text,int} from './errors.js'
 import {P} from './perms.js'
+import {isPrivate} from './keys.js'
 const YEAR=366*86400000,KEEP=6*3600000
 // Planned events, such as a movie night. People who said they are going are told when one starts.
 export function events(ctx){
@@ -53,9 +54,11 @@ export function events(ctx){
  ctx.onLeave.push((user,server)=>server&&db.run('delete from going where user_id=? and event_id in(select id from events where server_id=?)',user,server))
 
  // --- Forwarding: the server copies the text, so nobody can put words in someone's mouth.
- ctx.beforePost.push((user,_,body)=>{
+ ctx.beforePost.push((user,channel,body)=>{
   if(body.forward===undefined)return
   const m=ctx.visibleMessage(user,int(body.forward,'Message'))
+  // The server can neither read nor write encrypted messages, so the app sends those copies itself.
+  need(!m.sealed&&!isPrivate(db.get('select kind from channels where id=?',channel).kind),400,'Direct messages are encrypted and cannot be forwarded this way')
   need(m.content&&!db.get('select 1 from polls where message_id=?',m.id),400,'Only messages with text can be forwarded')
   need(!body.files?.length&&body.poll===undefined&&body.reply===undefined,400,'Send that separately')
   body.content=m.content;body.source=db.get('select author_id a from forwards where message_id=?',m.id)?.a??m.author_id

@@ -1,5 +1,8 @@
+import {randomBytes} from 'node:crypto'
 import WebSocket from 'ws'
 import {createApp} from '../server/app.js'
+// Has the shape of an encrypted message, for tests that only care about where it goes.
+export const scrambled=()=>Buffer.concat([Buffer.from([0xc1]),randomBytes(80)]).toString('base64url')
 export async function start(options={}){
  const errors=[],app=createApp({log:e=>errors.push(e),...options}),port=await app.listen(),base='http://127.0.0.1:'+port
  const sockets=[]
