@@ -51,3 +51,15 @@ test('an upload continues after the line is cut and after it goes dead',{timeout
   await pick.setInputFiles(Array.from({length:7},(_,i)=>({name:`n${i}.txt`,mimeType:'text/plain',buffer:Buffer.alloc(300000,i+1)})));await p.waitForFunction(()=>document.querySelectorAll('.tray li').length===7&&!document.querySelector('.tray progress'));assert.equal(await p.locator('.tray .failed').count(),0)
  }finally{await browser.close();wire.close();await s.stop()}
 })
+test('a call and a stream carry on when the server connection dies',{timeout:60000},async()=>{
+ const s=await start({publicDir:'chat/public',beat:500}),wire=await cable(+new URL(s.base).port),steady=await cable(+new URL(s.base).port),browser=await chromium.launch({args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required','--auto-select-desktop-capture-source=Entire screen']})
+ try{
+  const w=await s.world(),ann=await s.user('ann',w.code),a=await open(s,wire,w.owner,browser),b=await open(s,steady,ann,browser)
+  for(const p of [a,b]){await p.getByRole('button',{name:'Lounge',exact:true}).click();await p.getByText('Voice connected').waitFor()}
+  await b.getByRole('button',{name:'Turn camera on'}).click();const playing=()=>a.waitForFunction(()=>[...document.querySelectorAll('.stream video')].some(v=>v.videoWidth>0&&!v.paused));await playing()
+  // Frames really shown in two seconds, whichever video element shows them.
+  const frames=()=>a.evaluate(async()=>{let n=0,on=true;const seen=new Set(),look=()=>{for(const v of document.querySelectorAll('.stream video'))if(!seen.has(v)){seen.add(v);const f=()=>{n++;if(on)v.requestVideoFrameCallback(f)};v.requestVideoFrameCallback(f)}},i=setInterval(look,50);look();await new Promise(r=>setTimeout(r,2000));on=false;clearInterval(i);return n}),joined=()=>s.app.ctx.gateway.connections(w.owner.id).filter(c=>c.voice).length
+  assert.equal(joined(),1);wire.freeze();await a.getByRole('button',{name:'Reconnecting… Lounge'}).waitFor({timeout:8000});await a.getByText('Voice connected').waitFor();await playing();const shown=await frames();assert.ok(shown>=15,`only ${shown} frames in two seconds`)
+  assert.equal(joined(),1);await b.getByRole('button',{name:'Turn camera off'}).waitFor();assert.deepEqual(s.errors,[])
+ }finally{await browser.close();wire.close();steady.close();await s.stop()}
+})
