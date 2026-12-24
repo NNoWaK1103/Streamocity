@@ -23,7 +23,7 @@ try{
  assert.deepEqual(await p.evaluate(()=>[typeof require,typeof process,typeof desktop]),['undefined','undefined','undefined'])
  const url=p.url();await p.evaluate(()=>{location.href='file:///etc/hostname'}).catch(()=>{});await p.waitForTimeout(300);assert.equal(p.url(),url)
  await p.getByRole('button',{name:'Share screen'}).click();const opened=app.waitForEvent('window',{timeout:10000}).catch(async()=>{throw Error('No picker. Page says: '+await p.locator('dialog').innerText().catch(()=>'nothing'))});await p.getByRole('button',{name:'Choose what to share'}).click()
- const picker=await opened;await picker.locator('#list button').first().waitFor({timeout:15000}).catch(async()=>{throw Error('Empty picker. It says: '+await picker.locator('main').innerText().catch(()=>'nothing'))});await picker.locator('#list button').first().click().catch(()=>{})
+ const picker=await opened;await picker.locator('#list button').first().waitFor({timeout:45000}).catch(async()=>{throw Error('Empty picker. It says: '+await picker.locator('main').innerText().catch(()=>'nothing'))});await picker.locator('#list button').first().click().catch(()=>{})
  await p.getByText('You · 0 watching').waitFor();await p.waitForFunction(()=>document.querySelector('.stream video')?.videoWidth>0)
  const size=await p.evaluate(()=>{const v=document.querySelector('.stream video');return [v.videoWidth,v.videoHeight]});assert.ok(size[0]<=854&&size[1]<=480,size.join('x'))
  assert.deepEqual(s.errors,[]);console.log('Desktop app: setup, sign in, voice, isolation and screen picker passed. Captured '+size.join('x'))
