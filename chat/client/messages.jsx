@@ -1,18 +1,19 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'preact/hooks'
 import {memo} from 'preact/compat'
 import {state,set,useStore,pref} from './store.js'
-import {attempt,call,discard,load,markRead,newer,older,post,typing} from './api.js'
+import {attempt,call,discard,edit,load,markRead,newer,older,post,typing} from './api.js'
 import {Rich,day,full,time,when} from './format.jsx'
 import {Avatar,EmojiPicker,Icon,IconButton,confirmModal,nameOf} from './ui.jsx'
 import {emoji,quick} from './emoji.js'
 import {P,can,roleColor,channelTitle,emojisHere} from './model.js'
 import {slots} from './slots.js'
+import {obstacle} from './secret.js'
 export const extras={composer:[],body:[]}
 const react=(m,e,mine)=>attempt(mine?'DELETE':'PUT',`/messages/${m.id}/reactions/${encodeURIComponent(e)}`)
 export const removeMessage=m=>confirmModal('Delete message?','This cannot be undone.','Delete',()=>call('DELETE','/messages/'+m.id))
 function EditBox({m}){
  const ref=useRef();useEffect(()=>{const t=ref.current;t.focus();t.setSelectionRange(t.value.length,t.value.length)},[])
- const save=async()=>{const text=ref.current.value.trim();if(!text)return removeMessage(m);if(text===m.content||await attempt('PATCH','/messages/'+m.id,{content:text}))set({editing:0})}
+ const save=async()=>{const text=ref.current.value.trim();if(!text)return removeMessage(m);if(text===m.content||await edit(m,text))set({editing:0})}
  return <div class="editor"><textarea ref={ref} defaultValue={m.content} maxlength="4000" aria-label="Edit message" onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();set({editing:0})}else if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();save()}}}/>
   <small><button type="button" class="text" onClick={save}>Save</button> · <button type="button" class="text" onClick={()=>set({editing:0})}>Cancel</button></small></div>
 }
@@ -24,7 +25,7 @@ const Message=memo(function Message({m,joined,editing,author,color,manage,write,
   {joined?<time class="stamp" title={full(m.time)}>{time(m.time)}</time>:<button type="button" class="face" aria-label={`Profile of ${author}`} onClick={()=>slots.profile?.(m.author,sid)}><Avatar id={m.author}/></button>}
   <div class="content">
    {!joined&&<div class="head"><b style={color?{color}:undefined}>{author}</b>{!!state.users.get(m.author)?.bot&&<i class="bot">Bot</i>}<time title={full(m.time)}>{when(m.time)}</time>{m.pinned&&<Icon name="pin"/>}</div>}
-   {m.forward&&<small class="forwarded"><Icon name="forward"/> Forwarded from {m.forward}</small>}
+   {m.forward&&<small class="forwarded"><Icon name="forward"/> Forwarded{m.forward!==true&&' from '+m.forward}</small>}
    {editing?<EditBox m={m}/>:m.content&&<Rich text={m.content}/>}
    {m.edited&&!editing&&<small class="edited" title={full(m.edited)}>edited</small>}
    {extras.body.map((Part,i)=><Part key={i} m={m}/>)}
@@ -36,7 +37,7 @@ const Message=memo(function Message({m,joined,editing,author,color,manage,write,
    {write&&<IconButton icon="reply" label="Reply" onClick={()=>{set({reply:m});document.querySelector('.composer textarea')?.focus()}}/>}
    {write&&sid&&!inThread&&!m.thread&&<IconButton icon="thread" label="Start thread" onClick={()=>slots.startThread(m)}/>}
    {slots.messageAction.map((X,i)=><X key={i} m={m}/>)}
-   {mine&&write&&!m.poll&&!m.forward&&<IconButton icon="edit" label="Edit" onClick={()=>set({editing:m.id})}/>}
+   {mine&&write&&!m.poll&&!m.forward&&!m.lock&&!m.bad&&<IconButton icon="edit" label="Edit" onClick={()=>set({editing:m.id})}/>}
    {manage&&<IconButton icon="pin" label={m.pinned?'Unpin':'Pin'} onClick={()=>attempt('PUT',`/messages/${m.id}/pin`,{pinned:!m.pinned})}/>}
    {(mine||manage==='all')&&<IconButton icon="trash" label="Delete" class="red" onClick={()=>removeMessage(m)}/>}
   </div>
@@ -102,6 +103,7 @@ export function Composer({channel}){
  const out=channel.server&&s.servers.find(x=>x.id===channel.server)?.timeout
  if(out>Date.now())return <p class="readonly">You are timed out until {when(out)}. You can still read.</p>
  if(!can(channel,P.SEND))return <p class="readonly">You can read this {channel.server?'channel':'conversation'} but not send messages.</p>
+ if(obstacle(channel))return <slots.stop c={channel}/>
  const change=v=>{setText(v);drafts.set(channel.id,v)}
  const suggest=()=>{
   const t=ref.current,before=t.value.slice(0,t.selectionStart),m=/(?:^|\s)([@:])([\w.]*)$/.exec(before)
@@ -129,7 +131,7 @@ export function Composer({channel}){
   }
   if(e.key==='Enter'&&!e.shiftKey&&matchMedia('(hover:hover)').matches){e.preventDefault();submit()}
   else if(e.key==='Escape'&&s.reply)set({reply:null})
-  else if(e.key==='ArrowUp'&&!text){const mine=s.messages.get(channel.id)?.list.findLast(m=>m.author===s.me&&!m.poll&&!m.forward);if(mine){e.preventDefault();set({editing:mine.id})}}
+  else if(e.key==='ArrowUp'&&!text){const mine=s.messages.get(channel.id)?.list.findLast(m=>m.author===s.me&&!m.poll&&!m.forward&&!m.lock&&!m.bad);if(mine){e.preventDefault();set({editing:mine.id})}}
  }
  const slow=(channel.thread?s.channels.get(channel.parent):channel)?.slow>0&&!can(channel,P.MANAGE_MESSAGES)&&!can(channel,P.MANAGE_CHANNELS)
  return <div class="composer">

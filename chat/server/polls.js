@@ -1,5 +1,6 @@
 import {need,text,int} from './errors.js'
 import {P} from './perms.js'
+import {isPrivate} from './keys.js'
 // A poll belongs to one message, whose text is the question.
 export function polls(ctx){
  const {db,route,limits}=ctx
@@ -9,7 +10,9 @@ export function polls(ctx){
   const {options,multi,hours}=body.poll??{}
   need(Array.isArray(options)&&options.length>=2&&options.length<=10,400,'A poll needs 2 to 10 options')
   const clean=options.map(o=>text(o,'Option',{max:100}));need(new Set(clean.map(o=>o.toLowerCase())).size===clean.length,400,'Every option must be different')
-  text(body.content??'','Question',{max:300})
+  // In a direct message the question and options are inside the encrypted text, so only numbers may come here.
+  if(isPrivate(db.get('select kind from channels where id=?',channel).kind))need(clean.every((o,i)=>o===String(i+1)),400,'Poll options in a direct message must be encrypted')
+  else text(body.content??'','Question',{max:300})
   body.poll={options:clean,multi:multi===true,hours:int(hours??24,'Length',{min:1,max:720})}
  })
  ctx.onPost.push((_,__,id,body)=>{if(body.poll)db.run('insert into polls values(?,?,?,?)',id,JSON.stringify(body.poll.options),+body.poll.multi,Date.now()+body.poll.hours*3600000)})

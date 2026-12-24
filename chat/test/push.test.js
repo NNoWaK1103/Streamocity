@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import http from 'node:http'
 import {createDecipheriv,createECDH,createPublicKey,hkdfSync,verify} from 'node:crypto'
 import {chromium} from 'playwright'
-import {start} from './helpers.js'
+import {scrambled,start} from './helpers.js'
 import {encrypt} from '../server/push.js'
 const raw=s=>Buffer.from(s,'base64url')
 test('encryption matches the example in RFC 8291',()=>{
@@ -36,9 +36,11 @@ test('pushes reach only the right, absent people and stop on request',async()=>{
   // Hidden channels stay hidden.
   const hidden=(await w.owner.call('POST',`/servers/${w.server}/channels`,{name:'staff',kind:'text',private:true})).body.id;await say(w.owner,'@ann secret',hidden);await count(2)
   const dm=(await bob.call('POST','/dms',{users:[ann.id]})).body.id,caller=await bob.socket();await caller.next('ready');caller.ws.send(JSON.stringify({type:'voice:join',data:{channel:dm}}));assert.equal(d.read((await count(3)).body).body,'Incoming call')
+  // The server cannot read direct messages, so it can only say that there is one.
+  const whisper=()=>bob.call('POST',`/channels/${dm}/messages`,{sealed:scrambled()})
   // An expired subscription is forgotten, and signing out ends the rest.
-  answer=410;await say(bob,'gone',dm);await count(4);await say(bob,'gone2',dm);await count(4)
-  answer=201;await ann.call('POST','/push',{endpoint:at+'/ann',keys:d.keys});live.ws.close();await ann.call('POST','/logout',{});await say(bob,'bye',dm);await count(4);assert.deepEqual(s.errors,[])
+  answer=410;await whisper();assert.equal(d.read((await count(4)).body).body,'New message');await whisper();await count(4)
+  answer=201;await ann.call('POST','/push',{endpoint:at+'/ann',keys:d.keys});live.ws.close();await ann.call('POST','/logout',{});await whisper();await count(4);assert.deepEqual(s.errors,[])
  }finally{await s.stop();service.closeAllConnections();service.close()}
 })
 test('only real push services are accepted, and nothing exists while it is off',async()=>{

@@ -80,8 +80,24 @@ Set `PUSH=1` to offer notifications while the app is closed, in browsers and in 
 ## Polls and voice messages
 The **⋯** button next to the message box creates a poll or records a voice message of up to 5 minutes. Votes are shown to other people only as totals, but whoever runs the server can read them in its database. A poll cannot be edited.
 
+## Private conversations
+Direct messages and group chats are end-to-end encrypted, with the files, edits, replies, voice messages and poll texts in them. Your devices lock and unlock them. The server, its backups and its search index hold only scrambled text. Server channels are not encrypted this way.
+
+- **Recovery key:** save it when the app offers it, or under **Settings > Encryption**. A new device needs it to open your messages. Your password cannot do that, and nobody can recover the key for you. Without it you can start over with a new key, but old messages stay closed.
+- **Safety code:** the lock at the top of a conversation shows 60 digits. If both of you see the same digits, nobody is in between. Compare them once, on a call or in person. Until you do, you trust the server to have given you the right key the first time.
+- **Warnings:** if someone's key changes or someone joins a group, sending stops until you agree. Forged, moved, repeated and altered messages are hidden and marked.
+- **First use:** everyone has to open the updated app once before they can be written to. Nothing is ever sent without encryption instead.
+- **Older messages:** direct messages from before this update stay readable on the server and are marked **Not encrypted**. Delete them if that matters. Backups keep their copies.
+
+What it does not do:
+- The server still sees who writes to whom and when, roughly how much, reactions, pins, who voted for which option number, and group names. It can hold messages back or delete them.
+- The app itself comes from the server. Someone who controls the server could send people an altered app that leaks messages. This protects against a curious host, a stolen database and leaked backups, not against a host who sets out to change the app.
+- There is one long-term key per account. Someone who steals it, or the recovery key, can read old messages they also have scrambled copies of. Signal, which changes keys all the time, is stronger here.
+- The key is stored in the browser's own storage. Someone with your unlocked computer can use it.
+- Calls and streams are encrypted on the way, but the safety code does not cover them.
+
 ## Events and forwarding
-**Events** at the top of a server's channel list plans something for a date, optionally in a voice channel. People who say they are going get a reminder when it starts. Events in a channel someone cannot see are hidden from them. **Forward** copies a message's text to another chat with the writer's name. It does not notify anyone it mentions, and leaves attachments behind.
+**Events** at the top of a server's channel list plans something for a date, optionally in a voice channel. People who say they are going get a reminder when it starts. Events in a channel someone cannot see are hidden from them. **Forward** copies a message's text to another chat with the writer's name. It does not notify anyone it mentions, and leaves attachments behind. Copies into a private conversation do not name the writer, and nothing can be forwarded out of one into a server channel.
 
 ## Account security
 **Settings > Security** lists every signed-in device and can sign them out. **Two-step sign-in** asks for a code from an authenticator app as well as the password, and gives eight one-time recovery codes. If someone loses both, whoever runs the server can use `node chat/host.cjs reset-password NAME`, which also turns it off. App keys are stored in the server's database, so keep that file and its backups private.
@@ -102,7 +118,7 @@ For GitHub, add `/github` to the address, choose the `application/json` content 
 People who can remove members can also time someone out for 5 minutes to 4 weeks. During a timeout they can read, but not write, react or join voice, and leaving and rejoining does not end it. Administrators cannot be timed out. **Slow mode** makes people wait between messages in a channel and its threads.
 
 ## Files
-Large PNG, JPEG and WebP pictures are resized to 2048 pixels before upload. JPEG photos are always redrawn, which removes location and camera details. Other files are sent unchanged and keep any details stored inside them. The server decides a file's type from its contents, and unknown types always download instead of opening. Attachments follow the permissions of their channel.
+Large PNG, JPEG and WebP pictures are resized to 2048 pixels before upload. JPEG photos are always redrawn, which removes location and camera details. Other files are sent unchanged and keep any details stored inside them. The server decides a file's type from its contents, or the app does for encrypted files, and unknown types always download instead of opening. Attachments follow the permissions of their channel.
 
 ## Poor connections
 Messages written while offline are kept until the page is closed, and go out once, in order, when the connection returns. After ten minutes the app asks before sending. Uploads continue from where they stopped, for up to an hour. If the server goes silent for about a minute, the app opens a new connection by itself.
@@ -113,7 +129,7 @@ In a call, choose **Watch a file together** and pick a video. Everyone else pick
 ## Looking after a server
 - **Back up:** run `node chat/host.cjs backup FOLDER`, with the same `DATA` setting. It is safe while the server runs. Set `BACKUP_DIR` to do this every day. Keep a copy on another computer or drive too, because a backup on the same disk is lost with it.
 - **Restore:** stop the server, rename the old `DATA` folder, copy the chosen backup in its place, and start the server.
-- **Backups are private:** they contain every message and file.
+- **Backups are private:** they contain every message and file. Direct messages in them are encrypted, except those from before that was added.
 - **Forgotten password:** on the server computer run `node chat/host.cjs reset-password NAME`, with the same `DATA` setting.
 - **Size:** `npm run load:chat 500` simulates a busy server. Text comfortably serves hundreds of people. Voice rooms are limited separately.
 
@@ -136,9 +152,11 @@ Voice, cameras and screens go directly between people, so the server carries onl
 - `server/api.js`: HTTP routes
 - `server/gateway.js`: live events over WebSocket
 - `server/voice.js`, `server/stun.js`: voice rooms, connection setup and address lookup
+- `server/keys.js`: public keys and locked private keys, and the rule that private messages must be encrypted
+- `client/secret.js`: all encryption, and every check on what the server says. `client/private.jsx` is its interface
 - `client/voice.js`: microphone, calls and streaming
 - `client/`: Preact interface. Run `npm run build:chat` after changing it and commit `public/`
 - `test/`: run with `npm run test:chat`
 
 ## Security model
-Passwords use scrypt. Session tokens are stored only as hashes and sent in an HttpOnly, SameSite=Strict cookie. Requests that change data must come from the app's own origin. Hidden channels answer the same way as missing ones. Messages are not end-to-end encrypted: whoever runs the server can read its database.
+Passwords use scrypt. Session tokens are stored only as hashes and sent in an HttpOnly, SameSite=Strict cookie. Requests that change data must come from the app's own origin. Hidden channels answer the same way as missing ones. Messages in server channels are not end-to-end encrypted: whoever runs the server can read them. Direct messages and groups are, using OpenPGP (RFC 9580) with X25519, Ed25519 and AES-256-GCM through OpenPGP.js. Each message is signed together with its writer, conversation, reply target and attachments. `test/private.test.js` plays a dishonest server that changes its own database. This design has not been reviewed by an outside expert.

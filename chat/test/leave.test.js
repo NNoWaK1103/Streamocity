@@ -9,7 +9,7 @@ test('signing out counts only once the server confirms it',{timeout:90000},async
  try{
   const w=await s.world();await w.owner.call('POST',`/channels/${w.general}/messages`,{content:'A private line'})
   const open=async user=>{const c=await browser.newContext(),[name,value]=user.cookie().split('=');await c.addCookies([{name,value,url:s.base,httpOnly:true,sameSite:'Strict'}]);const tab=async()=>{const p=await c.newPage();p.setDefaultTimeout(15000);p.on('pageerror',e=>problems.push(e.message));await p.goto(s.base);await p.getByRole('log').getByText('A private line').waitFor();return p};return {c,tab}}
-  const out=async p=>{await p.getByRole('button',{name:'Settings',exact:true}).click();await p.getByRole('tab',{name:'Account'}).click();await p.getByRole('button',{name:'Sign out',exact:true}).click()},status=async u=>(await u.call('GET','/me')).status
+  const out=async p=>{await p.getByRole('button',{name:'Settings',exact:true}).click();await p.getByRole('tab',{name:'Account'}).click();await p.getByRole('button',{name:'Sign out',exact:true}).click();await p.getByLabel('I saved it somewhere safe').check();await p.getByRole('dialog').getByRole('button',{name:'Sign out',exact:true}).click()},status=async u=>(await u.call('GET','/me')).status
   const form=p=>p.getByRole('heading',{name:'Welcome back'}).waitFor(),hidden=async p=>assert.equal(await p.getByText('A private line').count(),0)
   // The ordinary case.
   const ann=await s.user('ann',w.code),a=await (await open(ann)).tab();await out(a);await form(a);await hidden(a);assert.equal(await status(ann),401);await a.reload();await form(a)
