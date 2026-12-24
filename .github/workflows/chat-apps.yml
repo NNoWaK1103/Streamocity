@@ -81,6 +81,8 @@ jobs:
       - name: Hosted server, HTTPS, relay and backup work together
         run: |
           printf 'DOMAIN=localhost\nRELAY_IP=127.0.0.1\nTURN_SECRET=%s\nTURN_URLS=turn:127.0.0.1:3479\n' "$(openssl rand -hex 32)" > chat/deploy/.env
+          # GitHub's machines use port 443 on 127.0.0.2 themselves, so this test listens on 127.0.0.1 only.
+          sed -i 's/admin off/&\n\tdefault_bind 127.0.0.1/' chat/deploy/Caddyfile && grep -q default_bind chat/deploy/Caddyfile
           docker compose -f chat/deploy/compose.yml --profile relay up -d --build --wait --wait-timeout 180
           NODE_TLS_REJECT_UNAUTHORIZED=0 node chat/deploy/check.mjs
       - if: failure()
