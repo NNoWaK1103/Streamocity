@@ -24,7 +24,7 @@ async function stage(fn,names=['ann','bob']){
   // Everything the server has on disk, including what it deleted but did not overwrite.
   const disk=()=>{const out=[];const walk=d=>{for(const f of readdirSync(d)){const at=join(d,f);statSync(at).isDirectory()?walk(at):out.push(readFileSync(at))}};walk(dir);return Buffer.concat(out)}
   await fn({s,db,dir,w,...people,login,chat,show,say,sees,disk});assert.deepEqual(problems,[]);assert.deepEqual(s.errors,[])
- }finally{await browser.close();await s.stop();rmSync(dir,{recursive:true,force:true})}
+ }finally{await browser.close();await s.stop();rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100})}
 }
 async function until(fn,ms=8000){for(const end=Date.now()+ms;Date.now()<end;){const v=await fn();if(v)return v;await new Promise(r=>setTimeout(r,40))}throw Error('Nothing happened: '+fn)}
 const stored=p=>p.evaluate(()=>Object.fromEntries(Object.entries(localStorage))),dialog=p=>p.getByRole('dialog')
