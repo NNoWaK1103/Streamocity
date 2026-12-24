@@ -129,7 +129,7 @@ export function Composer({channel}){
   else if(e.key==='Escape'&&s.reply)set({reply:null})
   else if(e.key==='ArrowUp'&&!text){const mine=s.messages.get(channel.id)?.list.findLast(m=>m.author===s.me&&!m.poll);if(mine){e.preventDefault();set({editing:mine.id})}}
  }
- const slow=(channel.thread?s.channels.get(channel.parent):channel)?.slow&&!can(channel,P.MANAGE_MESSAGES)&&!can(channel,P.MANAGE_CHANNELS)
+ const slow=(channel.thread?s.channels.get(channel.parent):channel)?.slow>0&&!can(channel,P.MANAGE_MESSAGES)&&!can(channel,P.MANAGE_CHANNELS)
  return <div class="composer">
   {s.reply&&<div class="replying"><span>Replying to <b>{nameOf(s.reply.author)}</b></span><IconButton icon="close" label="Cancel reply" onClick={()=>set({reply:null})}/></div>}
   {extras.composer.map((x,i)=>x.Tray&&<x.Tray key={i} channel={channel}/>)}
