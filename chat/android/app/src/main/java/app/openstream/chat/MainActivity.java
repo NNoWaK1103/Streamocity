@@ -48,7 +48,7 @@ public final class MainActivity extends Activity {
     private String origin = "";
     private PermissionRequest pending;
     private ValueCallback<Uri[]> chooser;
-    private boolean visible, failed;
+    private boolean visible, failed, loaded;
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -75,7 +75,9 @@ public final class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent i) {
         super.onNewIntent(i);
         String to = target(i);
-        if (web != null && !to.isEmpty()) web.evaluateJavascript("location.hash='" + to + "'", null);
+        if (web == null || to.isEmpty()) return;
+        // After Android closed the app, this arrives while the page is still loading.
+        if (loaded) web.evaluateJavascript("location.hash='" + to + "'", null); else web.loadUrl(origin + "/" + to);
     }
 
     private void setup(String message) {
@@ -127,7 +129,7 @@ public final class MainActivity extends Activity {
     @SuppressLint("SetJavaScriptEnabled")
     private void open(String path) {
         closeWeb();
-        failed = false;
+        failed = loaded = false;
         // Test builds only: lets the emulator check look inside the page.
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
@@ -149,6 +151,7 @@ public final class MainActivity extends Activity {
                 if ("https".equals(scheme) || "http".equals(scheme)) try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (ActivityNotFoundException ignored) { }
                 return true;
             }
+            @Override public void onPageFinished(WebView v, String url) { loaded = Address.same(origin, url); }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) { if (r.isForMainFrame() && !failed) offline(); }
             @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) { call(false); open("/"); return true; }
         });

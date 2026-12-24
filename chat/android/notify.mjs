@@ -28,5 +28,8 @@ assert.ok(shown('ann in #films'));assert.ok(!shown('while open'),'a message alre
 // A second check right away must not fail or repeat anything.
 await nick('PUT',`/channels/${second}/read`,{message:Number.MAX_SAFE_INTEGER}).catch(()=>{});check();await sleep(5000)
 adb('am','start','-W','-n',app+'/.MainActivity','--es','channel',String(second))
-const again=await (await device.webView({pkg:app},{timeout:60000})).page();await until('a tapped notification opens its channel',()=>again.evaluate(()=>document.querySelector('h1')?.textContent==='films').catch(()=>false))
+const again=await (await device.webView({pkg:app},{timeout:60000})).page(),where=()=>again.evaluate(()=>location.hash+' '+document.querySelector('h1')?.textContent).catch(e=>e.message)
+await until('a tapped notification opens its channel',async()=>(await where()).endsWith(' films'),30).catch(async e=>{throw Error(e.message.split('\n')[0]+'. The page is at '+await where())})
+// The same while the app is already open.
+adb('am','start','-W','-n',app+'/.MainActivity','--es','channel',String(channel));await until('and again while the app is open',async()=>(await where()).endsWith(' general'),20)
 await device.close();console.log('Android app: notifies about messages while it is closed')
