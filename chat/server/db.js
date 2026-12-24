@@ -46,6 +46,9 @@ create table notify(user_id integer not null references users on delete cascade,
 `,`
 create table settings(key text primary key,value text not null) without rowid;
 create table push(endpoint text primary key,user_id integer not null references users on delete cascade,session text not null references sessions(hash) on delete cascade,p256dh text not null,auth text not null,created integer not null);create index push_user on push(user_id);create index push_session on push(session);
+`,`
+create table timeouts(server_id integer not null references servers on delete cascade,user_id integer not null references users on delete cascade,until integer not null,primary key(server_id,user_id)) without rowid;
+alter table channels add column slow integer not null default 0;
 `]
 export function open(path){
  const db=new DatabaseSync(path)

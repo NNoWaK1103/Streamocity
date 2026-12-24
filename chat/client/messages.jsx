@@ -97,6 +97,8 @@ export function Composer({channel}){
  const s=useStore(),ref=useRef(),[text,setText]=useState(''),[pick,setPick]=useState(false),[menu,setMenu]=useState(null)
  useEffect(()=>{setText(drafts.get(channel.id)??'');setMenu(null);if(matchMedia('(hover:hover)').matches)ref.current?.focus()},[channel.id])
  useLayoutEffect(()=>{const t=ref.current;if(t){t.style.height='auto';t.style.height=Math.min(t.scrollHeight,240)+'px'}},[text])
+ const out=channel.server&&s.servers.find(x=>x.id===channel.server)?.timeout
+ if(out>Date.now())return <p class="readonly">You are timed out until {when(out)}. You can still read.</p>
  if(!can(channel,P.SEND))return <p class="readonly">You can read this {channel.server?'channel':'conversation'} but not send messages.</p>
  const change=v=>{setText(v);drafts.set(channel.id,v)}
  const suggest=()=>{
@@ -127,9 +129,11 @@ export function Composer({channel}){
   else if(e.key==='Escape'&&s.reply)set({reply:null})
   else if(e.key==='ArrowUp'&&!text){const mine=s.messages.get(channel.id)?.list.findLast(m=>m.author===s.me);if(mine){e.preventDefault();set({editing:mine.id})}}
  }
+ const slow=(channel.thread?s.channels.get(channel.parent):channel)?.slow&&!can(channel,P.MANAGE_MESSAGES)&&!can(channel,P.MANAGE_CHANNELS)
  return <div class="composer">
   {s.reply&&<div class="replying"><span>Replying to <b>{nameOf(s.reply.author)}</b></span><IconButton icon="close" label="Cancel reply" onClick={()=>set({reply:null})}/></div>}
   {extras.composer.map((x,i)=>x.Tray&&<x.Tray key={i} channel={channel}/>)}
+  {slow&&<small class="slow">Slow mode is on</small>}
   {menu&&<ul class="suggest" role="listbox">{menu.items.map((x,i)=><li key={x.key} role="option" aria-selected={i===menu.at} onMouseDown={e=>{e.preventDefault();choose(x)}}>{x.id&&<Avatar id={x.id} size="small"/>}{x.file&&<img class="emoji" src={'/api/files/'+x.file} alt=""/>}<b>{x.label}</b><small>{x.hint}</small></li>)}</ul>}
   <div class="bar">
    {extras.composer.map((x,i)=>x.Button&&<x.Button key={i} channel={channel}/>)}

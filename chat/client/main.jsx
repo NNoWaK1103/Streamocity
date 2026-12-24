@@ -1,6 +1,6 @@
 import {render} from 'preact'
 import {useEffect,useState} from 'preact/hooks'
-import {boot,call,open,openServer} from './api.js'
+import {attempt,boot,call,open,openServer} from './api.js'
 import {state,set,useStore,pref,toast} from './store.js'
 import {Auth,inviteCode} from './auth.jsx'
 import {Avatar,Icon,IconButton,Toast,initials,nameOf} from './ui.jsx'
@@ -36,7 +36,7 @@ function Channels(){
  if(!x)return <aside class="side"><header><b>Direct messages</b></header><div class="lists">{slots.homeList?<slots.homeList/>:<p class="dim pad">Direct messages are coming next.</p>}</div><Me/></aside>
  const list=serverChannels(x.id),top=list.filter(c=>c.kind!=='category'&&!list.some(p=>p.id===c.parent)),toggle=id=>{const n=shut.includes(id)?shut.filter(i=>i!==id):[...shut,id];setShut(n);pref.set('shut',n)}
  return <aside class="side"><header><b title={x.name}>{x.name}</b><span>{can(x,P.INVITE)&&<IconButton icon="link" label="Invite people" onClick={()=>modal(Invite,{sid:x.id})}/>}<IconButton icon="gear" label="Server settings" onClick={()=>modal(ServerSettings,{sid:x.id})}/></span></header>
-  <div class="lists"><ul>{top.map(c=><ChannelRow key={c.id} c={c}/>)}</ul>
+  <div class="lists">{[...s.channels.values()].some(c=>c.server===x.id&&unread(c))&&<button type="button" class="text pad" onClick={()=>attempt('POST',`/servers/${x.id}/read`,{})}>Mark all as read</button>}<ul>{top.map(c=><ChannelRow key={c.id} c={c}/>)}</ul>
    {list.filter(c=>c.kind==='category').map(cat=>{const kids=list.filter(c=>c.parent===cat.id),closed=shut.includes(cat.id);return <section key={cat.id}><div class="cat"><button type="button" aria-expanded={!closed} onClick={()=>toggle(cat.id)}><span class={closed?'turn':''}><Icon name="down"/></span>{cat.name}</button>{can(cat,P.MANAGE_CHANNELS)&&<><IconButton icon="gear" label={`Settings for ${cat.name}`} onClick={()=>modal(ChannelSettings,{c:cat})}/><IconButton icon="plus" label={`Add a channel to ${cat.name}`} onClick={()=>modal(AddChannel,{sid:x.id,parent:cat.id,kind:kids.length&&kids.every(k=>k.kind==='voice')?'voice':'text'})}/></>}</div><ul>{kids.filter(c=>!closed||c.id===s.channel||c.mentions).map(c=><ChannelRow key={c.id} c={c}/>)}</ul></section>})}
    {can(x,P.MANAGE_CHANNELS)&&<button type="button" class="text pad" onClick={()=>modal(AddChannel,{sid:x.id,kind:'category'})}>Add category</button>}
   </div><Me/></aside>

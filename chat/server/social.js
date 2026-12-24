@@ -155,6 +155,30 @@ export function social(ctx){
   target(user,p.server,p.user,P.KICK);need(perms.server(p.user,p.server),404,'Member not found')
   audit(p.server,user,'removed',getUser(p.user).display);ctx.remove(p.user,p.server);return {body:{}}
  })
+ // --- Timeouts. One timer waits for whichever ends next, and gives those people their access back.
+ let timer
+ const wake=()=>{
+  clearTimeout(timer);if(ctx.closed)return
+  const over=db.all('select server_id,user_id from timeouts where until<=?',Date.now())
+  if(over.length){db.run('delete from timeouts where until<=?',Date.now());perms.clear();for(const s of new Set(over.map(o=>o.server_id)))ctx.joined(s)}
+  const next=db.get('select min(until) t from timeouts').t
+  if(next){timer=setTimeout(wake,Math.min(Math.max(20,next-Date.now()),3600000));timer.unref()}
+ }
+ setImmediate(wake)
+ ctx.extend.push((user,out)=>{for(const s of out.servers){s.timeout=perms.timeout(user,s.id)||undefined;if(s.perms&P.KICK)s.timeouts=perms.memo('timeouts'+s.id,()=>Object.fromEntries(db.all('select user_id,until from timeouts where server_id=?',s.id).map(t=>[t.user_id,t.until])))}return {}})
+ route('PUT','/servers/:server/members/:user/timeout',({user,p,body})=>{
+  target(user,p.server,p.user,P.KICK);need(perms.server(p.user,p.server),404,'Member not found')
+  need(!(perms.server(p.user,p.server)&P.ADMIN),400,'Administrators cannot be timed out')
+  const minutes=int(body.minutes,'Length',{min:1,max:40320})
+  db.run('insert into timeouts values(?,?,?) on conflict do update set until=excluded.until',p.server,p.user,Date.now()+minutes*60000)
+  audit(p.server,user,'timed out',`${getUser(p.user).display} · ${minutes<60?minutes+' min':minutes<1440?Math.round(minutes/60)+' h':Math.round(minutes/1440)+' d'}`)
+  done(p.server);wake();return {body:{}}
+ })
+ route('DELETE','/servers/:server/members/:user/timeout',({user,p})=>{
+  target(user,p.server,p.user,P.KICK)
+  if(db.run('delete from timeouts where server_id=? and user_id=?',p.server,p.user).changes){audit(p.server,user,'ended the timeout of',getUser(p.user)?.display);done(p.server)}
+  return {body:{}}
+ })
  route('PUT','/servers/:server/bans/:user',({user,p,body})=>{
   target(user,p.server,p.user,P.BAN);need(perms.server(p.user,p.server),404,'Member not found')
   const reason=text(body.reason??'','Reason',{min:0,max:200})

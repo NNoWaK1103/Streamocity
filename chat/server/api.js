@@ -17,7 +17,7 @@ export function build({db,perms,auth,limits,config}){
    roles:perms.memo('roles'+s.id,()=>db.all('select id,name,color,position,perms,everyone from roles where server_id=? order by position desc,id',s.id)),
    members:perms.memo('members'+s.id,()=>db.all('select m.user_id id,m.joined,(select json_group_array(role_id) from member_roles r where r.server_id=m.server_id and r.user_id=m.user_id) roles from members m where server_id=?',s.id).map(m=>({...m,roles:JSON.parse(m.roles)})))
   }))
-  const rows=db.all('select id,server_id server,kind,name,topic,parent_id parent,position,last_message last,thread_of thread from channels where server_id in(select server_id from members where user_id=?1) or id in(select channel_id from recipients where user_id=?1) order by position,id',user)
+  const rows=db.all('select id,server_id server,kind,name,topic,parent_id parent,position,last_message last,thread_of thread,slow from channels where server_id in(select server_id from members where user_id=?1) or id in(select channel_id from recipients where user_id=?1) order by position,id',user)
   const reads=new Map(db.all('select channel_id,message_id from reads where user_id=?',user).map(r=>[r.channel_id,r.message_id]))
   const pings=new Map(db.all('select m.channel_id,count(*) n from mentions m left join reads r on r.user_id=m.user_id and r.channel_id=m.channel_id where m.user_id=? and m.message_id>coalesce(r.message_id,0) group by m.channel_id',user).map(r=>[r.channel_id,r.n]))
   const channels=rows.map(c=>({...c,perms:perms.channel(user,c.id),read:reads.get(c.id)??0,mentions:pings.get(c.id)??0,
@@ -76,6 +76,9 @@ export function build({db,perms,auth,limits,config}){
   for(const f of ctx.beforePost)f(user,channel,body,bits)
   const content=text(body.content??'','Message',{min:body.files?.length?0:1,max:4000})
   if(body.reply!==undefined)need(message(int(body.reply,'Reply'))?.channel_id===channel,400,'That message is no longer here')
+  // A thread shares the pace of its channel. Moderators are not slowed down.
+  const slow=db.get('select coalesce(p.slow,c.slow) n from channels c left join channels p on c.thread_of is not null and p.id=c.parent_id where c.id=?',channel).n
+  if(slow&&!(bits&(P.MANAGE_MESSAGES|P.MANAGE_CHANNELS)))limits.take(`slow:${user}:${channel}`,1,slow,n=>`Slow mode is on. Wait ${n<60?n+(n===1?' second':' seconds'):Math.ceil(n/60)+(n<=60?' minute':' minutes')}.`)
   const id=db.id(),targets=mentioned(content,channel,user)
   db.tx(()=>{
    db.run('insert into messages(id,channel_id,author_id,content,reply_to,nonce) values(?,?,?,?,?,?)',id,channel,user,content,body.reply??null,nonce)
@@ -235,7 +238,14 @@ export function build({db,perms,auth,limits,config}){
   need(!c.thread_of||body.parent===undefined&&body.position===undefined,400,'A thread stays with its channel')
   db.run('update channels set name=?,topic=?,parent_id=?,position=? where id=?',body.name===undefined?c.name:channelName(body.name,c.kind),body.topic===undefined?c.topic:text(body.topic,'Topic',{min:0,max:300}),
    body.parent===undefined?c.parent_id:parentIn(body.parent,c.server_id,c.kind),body.position===undefined?c.position:int(body.position,'Position',{max:10000}),c.id)
+  if(body.slow!==undefined){need(c.kind==='text'&&!c.thread_of,400,'Slow mode is for text channels');db.run('update channels set slow=? where id=?',int(Number(body.slow),'Slow mode',{max:21600}),c.id)}
   joined(c.server_id);return {body:{}}
+ })
+ route('POST','/servers/:server/read',({user,p})=>{
+  perms.needServer(user,p.server,0)
+  // Threads someone never opened stay that way.
+  db.run('insert into reads select ?1,id,last_message from channels c where server_id=?2 and (thread_of is null or exists(select 1 from reads r where r.user_id=?1 and r.channel_id=c.id)) on conflict do update set message_id=max(message_id,excluded.message_id)',user,p.server)
+  ctx.gateway.resync([user]);return {body:{}}
  })
  route('DELETE','/channels/:channel',({user,p})=>{
   const c=serverChannel(user,p.channel,P.MANAGE_CHANNELS)
