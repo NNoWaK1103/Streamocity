@@ -128,7 +128,7 @@ function quality(q){
 // Best picture: AV1 first, then VP9. Measured for ordinary streams only, so big and 60 fps ones keep the low-power choice.
 const suits=s=>s.codec==='best'&&s.height<=720&&s.fps<=30
 const smooth=async(method,name,s)=>{try{const {width,height,fps:framerate,bitrate}=s,x=await navigator.mediaCapabilities[method]({type:'webrtc',video:{contentType:'video/'+name,width,height,framerate,bitrate}});return x.supported&&x.smooth}catch{return false}}
-function prefer(pc,list){try{const t=pc.getTransceivers().find(t=>(t.sender.track??t.receiver.track)?.kind==='video');let codecs=RTCRtpReceiver.getCapabilities('video').codecs;for(const n of list.toReversed())codecs=ordered(codecs,n);t.setCodecPreferences(codecs)}catch{/* The browser keeps its own order. */}}
+function prefer(pc,list,never){try{const t=pc.getTransceivers().find(t=>(t.sender.track??t.receiver.track)?.kind==='video');let codecs=RTCRtpReceiver.getCapabilities('video').codecs.filter(c=>c.mimeType!=='video/'+never);for(const n of list.toReversed())codecs=ordered(codecs,n);t.setCodecPreferences(codecs)}catch{/* The browser keeps its own order. */}}
 // Both codecs were agreed at the start, so changing needs no new connection and does not interrupt the picture.
 async function setCodec(sender,name){
  try{const p=sender.getParameters(),c=p.codecs.find(c=>c.mimeType==='video/'+name);if(!c||p.encodings[0].codec?.mimeType===c.mimeType)return;for(const e of p.encodings)e.codec=c;await sender.setParameters(p)}catch{/* Older browsers stay with the first codec. */}
@@ -222,7 +222,7 @@ async function onStream(from,d){
  pc.ontrack=e=>{i.stream??=new MediaStream();i.stream.addTrack(e.track);if(e.track.kind==='audio')i.sound=true;i.failed=false;buffer(i);if(e.track.kind==='video')e.track.onunmute=()=>arrived(i);changed()}
  pc.onconnectionstatechange=()=>{if(pc.connectionState!=='failed'||voice.ins.get(key(i.peer,i.kind))!==i)return;if(i.from!==i.peer)return watch(i.peer,i.kind,true,true);i.failed=true;drop(i);changed()}
  await pc.setRemoteDescription(d.description);await flush(i)
- i.quality=quality(d.quality);if(d.plan?.choice==='best'){if(!await smooth('decodingInfo','AV1',i.quality))prefer(pc,['VP9'])}else await planAnswer(pc,d.plan);await answer(pc,d.budget)
+ i.quality=quality(d.quality);if(d.plan?.choice==='best'){/* Left out completely, or the sender could return to it later. */if(!await smooth('decodingInfo','AV1',i.quality))prefer(pc,['VP9'],'AV1')}else await planAnswer(pc,d.plan);await answer(pc,d.budget)
  reply(i,{description:pc.localDescription})
 }
 async function start(kind,stream,settings){
