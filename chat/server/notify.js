@@ -4,6 +4,8 @@ import {P} from './perms.js'
 export function notify(ctx){
  const {db,perms,route}=ctx
  const read=user=>Object.fromEntries(db.all('select scope,level,until from notify where user_id=? and (until is null or until>?)',user,Date.now()).map(r=>[r.scope,{level:r.level,until:r.until}]))
+ // Same order as the client: channel, a thread's channel, server, then everything.
+ ctx.levelOf=(user,c)=>{const n=read(user),at=id=>id&&n[id]?.level;return at(c.id)||c.thread_of&&at(c.parent_id)||at(c.server_id)||(c.server_id?n[0]?.level??'mentions':'all')}
  ctx.extend.push(user=>({notify:read(user)}))
  route('PUT','/notify/:scope',({user,p,body})=>{
   const scope=Number(p.scope);need(Number.isSafeInteger(scope)&&scope>=0,404,'Not found')

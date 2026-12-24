@@ -15,6 +15,7 @@ services:
     environment:
       ORIGIN: https://${DOMAIN:?Set DOMAIN in the .env file}
       TRUST_PROXY: "1"
+      PUSH: ${PUSH:-0}
       TURN_URLS: ${TURN_URLS:-}
       TURN_SECRET: ${TURN_SECRET:-}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
