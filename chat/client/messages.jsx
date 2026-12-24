@@ -34,7 +34,7 @@ const Message=memo(function Message({m,joined,editing,author,color,manage,write,
    {write&&<IconButton icon="smile" label="Add reaction" onClick={()=>setPicking(!picking)}/>}
    {write&&<IconButton icon="reply" label="Reply" onClick={()=>{set({reply:m});document.querySelector('.composer textarea')?.focus()}}/>}
    {write&&sid&&!inThread&&!m.thread&&<IconButton icon="thread" label="Start thread" onClick={()=>slots.startThread(m)}/>}
-   {mine&&write&&<IconButton icon="edit" label="Edit" onClick={()=>set({editing:m.id})}/>}
+   {mine&&write&&!m.poll&&<IconButton icon="edit" label="Edit" onClick={()=>set({editing:m.id})}/>}
    {manage&&<IconButton icon="pin" label={m.pinned?'Unpin':'Pin'} onClick={()=>attempt('PUT',`/messages/${m.id}/pin`,{pinned:!m.pinned})}/>}
    {(mine||manage==='all')&&<IconButton icon="trash" label="Delete" class="red" onClick={()=>removeMessage(m)}/>}
   </div>
@@ -127,7 +127,7 @@ export function Composer({channel}){
   }
   if(e.key==='Enter'&&!e.shiftKey&&matchMedia('(hover:hover)').matches){e.preventDefault();submit()}
   else if(e.key==='Escape'&&s.reply)set({reply:null})
-  else if(e.key==='ArrowUp'&&!text){const mine=s.messages.get(channel.id)?.list.findLast(m=>m.author===s.me);if(mine){e.preventDefault();set({editing:mine.id})}}
+  else if(e.key==='ArrowUp'&&!text){const mine=s.messages.get(channel.id)?.list.findLast(m=>m.author===s.me&&!m.poll);if(mine){e.preventDefault();set({editing:mine.id})}}
  }
  const slow=(channel.thread?s.channels.get(channel.parent):channel)?.slow&&!can(channel,P.MANAGE_MESSAGES)&&!can(channel,P.MANAGE_CHANNELS)
  return <div class="composer">

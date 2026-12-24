@@ -3914,6 +3914,9 @@ create table push(endpoint text primary key,user_id integer not null references 
 `, `
 create table timeouts(server_id integer not null references servers on delete cascade,user_id integer not null references users on delete cascade,until integer not null,primary key(server_id,user_id)) without rowid;
 alter table channels add column slow integer not null default 0;
+`, `
+create table polls(message_id integer primary key references messages on delete cascade,options text not null,multi integer not null,closes integer not null);
+create table votes(message_id integer not null references polls on delete cascade,user_id integer not null references users on delete cascade,option integer not null,primary key(message_id,user_id,option)) without rowid;create index votes_user on votes(user_id);
 `];
 function open(path) {
   const db = new import_node_sqlite.DatabaseSync(path);
@@ -4329,7 +4332,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
         reply: r.reply_to ? { id: r.reply_to, author: q?.author, content: q?.content } : void 0
       };
     });
-    for (const f of ctx.decorate) f(out);
+    for (const f of ctx.decorate) f(out, viewer);
     return out;
   }
   ctx.decorate = [];
@@ -4596,6 +4599,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
     limits.take("edit:" + user, 20, 20);
     const m = visibleMessage(user, p.message, P.SEND);
     need(m.author_id === user, 403, "You can only edit your own messages");
+    need(!db.get("select 1 from polls where message_id=?", m.id), 400, "A poll cannot be edited, because people may have voted");
     db.run("update messages set content=?,edited=? where id=?", text(body.content, "Message", { max: 4e3 }), Date.now(), m.id);
     const now = message(m.id);
     ctx.gateway.toChannel(m.channel_id, "edit", { id: m.id, channel: m.channel_id, content: now.content, edited: now.edited });
@@ -5228,6 +5232,50 @@ function notify(ctx) {
   });
 }
 
+// chat/server/polls.js
+function polls(ctx) {
+  const { db, route, limits } = ctx;
+  const counts = (id, n) => {
+    const c = Array(n).fill(0);
+    for (const r of db.all("select option,count(*) n from votes where message_id=? group by option", id)) c[r.option] = r.n;
+    return c;
+  };
+  ctx.beforePost.push((_, channel, body) => {
+    if (body.poll === void 0) return;
+    const { options, multi, hours } = body.poll ?? {};
+    need(Array.isArray(options) && options.length >= 2 && options.length <= 10, 400, "A poll needs 2 to 10 options");
+    const clean = options.map((o) => text(o, "Option", { max: 100 }));
+    need(new Set(clean.map((o) => o.toLowerCase())).size === clean.length, 400, "Every option must be different");
+    text(body.content ?? "", "Question", { max: 300 });
+    body.poll = { options: clean, multi: multi === true, hours: int(hours ?? 24, "Length", { min: 1, max: 720 }) };
+  });
+  ctx.onPost.push((_, __, id, body) => {
+    if (body.poll) db.run("insert into polls values(?,?,?,?)", id, JSON.stringify(body.poll.options), +body.poll.multi, Date.now() + body.poll.hours * 36e5);
+  });
+  ctx.decorate.push((list, viewer) => {
+    const by = new Map(list.map((m) => [m.id, m]));
+    for (const p of db.all("select * from polls where message_id in(select value from json_each(?))", JSON.stringify([...by.keys()]))) {
+      const options = JSON.parse(p.options);
+      by.get(p.message_id).poll = { options, multi: !!p.multi, closes: p.closes, counts: counts(p.message_id, options.length), mine: viewer ? db.all("select option from votes where message_id=? and user_id=?", p.message_id, viewer).map((v) => v.option) : [] };
+    }
+  });
+  route("PUT", "/messages/:message/vote", ({ user, p, body }) => {
+    limits.take("vote:" + user, 20, 20);
+    const m = ctx.visibleMessage(user, p.message, P.SEND), poll = db.get("select * from polls where message_id=?", m.id);
+    need(poll, 404, "Poll not found");
+    need(poll.closes > Date.now(), 400, "This poll has ended");
+    const n = JSON.parse(poll.options).length, picks = body.options;
+    need(Array.isArray(picks) && picks.every((i) => Number.isInteger(i) && i >= 0 && i < n) && new Set(picks).size === picks.length && (poll.multi || picks.length < 2), 400, "That choice is not valid");
+    db.tx(() => {
+      db.run("delete from votes where message_id=? and user_id=?", m.id, user);
+      for (const i of picks) db.run("insert into votes values(?,?,?)", m.id, user, i);
+    });
+    ctx.gateway.toChannel(m.channel_id, "poll", { id: m.id, channel: m.channel_id, counts: counts(m.id, n) });
+    ctx.gateway.toUsers([user], "vote", { id: m.id, channel: m.channel_id, mine: picks });
+    return { body: {} };
+  });
+}
+
 // chat/server/threads.js
 function threads(ctx) {
   const { db, perms, route, limits } = ctx;
@@ -5577,7 +5625,7 @@ function social(ctx) {
     need(!db.get("select 1 from servers where owner_id=?", user), 400, "Delete the servers you own first");
     const near = ctx.gateway.peersOf(user), old = db.all("select id from files where user_id=? and (kind='avatar' or kind='attachment' and message_id is null)", user);
     db.tx(() => {
-      for (const t of ["sessions", "members", "recipients", "reads", "mentions", "reactions", "notify"]) db.run(`delete from ${t} where user_id=?`, user);
+      for (const t of ["sessions", "members", "recipients", "reads", "mentions", "reactions", "notify", "votes"]) db.run(`delete from ${t} where user_id=?`, user);
       db.run("delete from relations where user_id=?1 or other_id=?1", user);
       db.run("delete from invites where creator_id=?", user);
       for (const f of old) db.run("delete from files where id=?", f.id);
@@ -5609,6 +5657,7 @@ function createApp({ database = ":memory:", origin, open: openSignup = false, tr
   const uploads = files(ctx, { dir: filesDir ?? temporary, maxFile, quota });
   search(ctx);
   threads(ctx);
+  polls(ctx);
   notify(ctx);
   const pushes = push(ctx, { log, ...pushOptions });
   const files2 = /* @__PURE__ */ new Map();

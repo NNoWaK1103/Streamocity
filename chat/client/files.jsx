@@ -24,7 +24,7 @@ export function send(method,path,blob,headers={},progress){
   progress?.(0,x);x.send(blob)
  })
 }
-function add(channel,list){
+export function add(channel,list){
  const c=state.channels.get(channel);if(!can(c,P.ATTACH|P.SEND))return toast('You cannot attach files here')
  const tray=trays.get(channel)??[];trays.set(channel,tray)
  for(const file of list){
@@ -62,6 +62,7 @@ hooks.sync.push(d=>{if(!d)trays.clear()})
 function Viewer({f}){const ref=useRef();useEffect(()=>{ref.current.showModal()},[]);const close=()=>set({modal:null});return <dialog ref={ref} class="viewer" aria-label={f.name} onCancel={e=>{e.preventDefault();close()}} onClick={close}><img src={'/api/files/'+f.id} alt={f.name}/><p><span>{f.name}</span><a href={`/api/files/${f.id}?download`} download={f.name} onClick={e=>e.stopPropagation()}>Download</a><IconButton icon="close" label="Close" onClick={close}/></p></dialog>}
 extras.body.push(({m})=>m.files?<div class="files">{m.files.map(f=>{
  const url='/api/files/'+f.id,kind=f.type.split('/')[0]
+ if(/^Voice message \d+ s\.(webm|m4a)$/.test(f.name)&&/^(audio|video)$/.test(kind))return <div class="voice-message" key={f.id}><Icon name="mic"/><audio src={url} controls preload="metadata" aria-label={f.name}/><small>{f.name.match(/\d+/)[0]} s</small></div>
  if(kind==='image'){const k=f.width?Math.min(1,420/f.width,320/f.height):0;return <button type="button" class="image" key={f.id} aria-label={`Open ${f.name}`} onClick={()=>set({modal:()=><Viewer f={f}/>})}><img src={url} alt={f.name} loading="lazy" width={k?Math.round(f.width*k):undefined} height={k?Math.round(f.height*k):undefined}/></button>}
  if(kind==='video')return <video key={f.id} src={url} controls preload="metadata" playsinline/>
  return <div class="file" key={f.id}><Icon name="file"/><div><a href={url+'?download'} download={f.name}>{f.name}</a><small>{size(f.size)}</small>{kind==='audio'&&<audio src={url} controls preload="none"/>}</div></div>})}</div>:null)
