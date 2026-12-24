@@ -1,0 +1,60 @@
+import {useEffect,useState} from 'preact/hooks'
+import {call,openServer,open,signOut} from './api.js'
+import {state,set,toast,pref} from './store.js'
+import {Avatar,Field,Form,Modal,confirmModal,copy,nameOf} from './ui.jsx'
+import {parseInvite} from './auth.jsx'
+import {P,can,server} from './model.js'
+import {jumpTo} from './messages.jsx'
+import {when} from './format.jsx'
+const close=()=>set({modal:null})
+// A sync may arrive before or after the response, so wait for either order.
+const once=(ready,then,tries=40)=>ready()?then():tries&&setTimeout(()=>once(ready,then,tries-1),50)
+export const AddServer=()=><Modal title="Add a server">
+ <Form label="Create server" submit={async f=>{const {id}=await call('POST','/servers',f);close();once(()=>server(id),()=>openServer(id))}}><Field label="Server name" name="name" required maxlength="60"/></Form>
+ <hr/><Form label="Join server" submit={async f=>{const r=await call('POST','/invites/'+encodeURIComponent(parseInvite(f.code)),{});close();once(()=>server(r.server),()=>openServer(r.server))}}><Field label="Have an invite?" name="code" placeholder="Paste a link or code" required autocomplete="off"/></Form>
+</Modal>
+export const AddChannel=({sid,parent,kind='text'})=><Modal title={kind==='category'?'New category':'New channel'}>
+ <Form label="Create" submit={async f=>{const {id}=await call('POST',`/servers/${sid}/channels`,{name:f.name,kind:f.kind??kind,private:f.private==='on',...(parent?{parent}:{})});close();if((f.kind??kind)==='text')once(()=>state.channels.has(id),()=>open(id))}}>
+  {kind!=='category'&&<fieldset class="choice"><legend>Type</legend><label><input type="radio" name="kind" value="text" defaultChecked={kind==='text'}/> Text</label><label><input type="radio" name="kind" value="voice" defaultChecked={kind==='voice'}/> Voice and streaming</label></fieldset>}
+  <Field label="Name" name="name" required maxlength="60"/>
+  <label class="check"><input type="checkbox" name="private"/> Private, visible only to roles you allow</label>
+ </Form></Modal>
+export function Invite({sid}){
+ const [link,setLink]=useState(''),[done,setDone]=useState(false)
+ return <Modal title={'Invite people to '+server(sid)?.name}>
+  {link?<><Field label="Send this link to a friend" readOnly value={link} onFocus={e=>e.currentTarget.select()}/><button type="button" class="primary" onClick={async()=>{if(await copy(link))setDone(true);else toast('Copy the link by hand')}}>{done?'Copied':'Copy link'}</button>{['localhost','127.0.0.1'].includes(location.hostname)&&<p class="dim">This address only works on this PC. Set ORIGIN to your public address to invite others.</p>}</>
+  :<Form label="Create link" submit={async f=>{const {code}=await call('POST',`/servers/${sid}/invites`,{hours:+f.hours,uses:+f.uses});setLink(location.origin+'/invite/'+code)}}>
+   <label class="field"><span>Expires after</span><select name="hours"><option value="24">1 day</option><option value="168" selected>7 days</option><option value="720">30 days</option><option value="0">Never</option></select></label>
+   <label class="field"><span>Maximum uses</span><select name="uses"><option value="1">1</option><option value="10">10</option><option value="0" selected>No limit</option></select></label></Form>}
+ </Modal>
+}
+export const channelTabs=[],serverTabs=[],userTabs=[]
+export function Tabs({title,tabs,...rest}){
+ const [at,setAt]=useState(0),Body=(tabs[at]??tabs[0]).Body
+ return <Modal title={title} wide><div class="tabs"><nav role="tablist">{tabs.map((t,i)=><button type="button" role="tab" aria-selected={i===at} key={t.name} onClick={()=>setAt(i)}>{t.name}</button>)}</nav><section role="tabpanel"><Body {...rest}/></section></div></Modal>
+}
+// Tab bodies are module-level components: a live event must never remount a half-filled form.
+const ChannelOverview=({c})=><>
+ <Form label="Save" submit={async f=>{await call('PATCH','/channels/'+c.id,f);toast('Saved','good')}}><Field label="Name" name="name" defaultValue={c.name} required maxlength="60"/>{c.kind==='text'&&<Field label="Topic" name="topic" defaultValue={c.topic} maxlength="300"/>}</Form>
+ <hr/><button type="button" class="danger" onClick={()=>confirmModal(`Delete ${c.name}?`,c.kind==='category'?'Channels inside it are kept.':'All of its messages are deleted. This cannot be undone.','Delete',()=>call('DELETE','/channels/'+c.id))}>Delete {c.kind==='category'?'category':'channel'}</button></>
+export const ChannelSettings=({c})=><Tabs title={(c.kind==='text'?'#':'')+c.name} c={c} tabs={[{name:'Overview',Body:ChannelOverview},...channelTabs]}/>
+const ServerOverview=({sid})=>{const s=server(sid);return <>
+ {can(s,P.MANAGE_SERVER)&&<Form label="Save" submit={async f=>{await call('PATCH','/servers/'+sid,f);toast('Saved','good')}}><Field label="Server name" name="name" defaultValue={s.name} required maxlength="60"/></Form>}<hr/>
+ {s.owner===state.me?<button type="button" class="danger" onClick={()=>confirmModal(`Delete ${s.name}?`,'Every channel and message is deleted for everyone. This cannot be undone.','Delete server',()=>call('DELETE','/servers/'+sid))}>Delete server</button>
+ :<button type="button" class="danger" onClick={()=>confirmModal(`Leave ${s.name}?`,'You need a new invite to come back.','Leave',()=>call('DELETE',`/servers/${sid}/members/me`))}>Leave server</button>}</>}
+export function ServerSettings({sid}){
+ const s=server(sid);if(!s)return null
+ return <Tabs title={s.name} sid={sid} tabs={[{name:'Overview',Body:ServerOverview},...serverTabs.filter(t=>!t.when||t.when(s))]}/>
+}
+export function applyTheme(t=pref.get('theme','auto')){document.documentElement.dataset.theme=t}
+const Profile=()=>{const u=state.users.get(state.me),[color,setColor]=useState(u.color);return <>
+ <Form label="Save" submit={async f=>{await call('PATCH','/me',{display:f.display,bio:f.bio,color});toast('Saved','good')}}><Field label="Display name" name="display" defaultValue={u.display} required maxlength="32"/><Field label="About you" name="bio" area defaultValue={u.bio} maxlength="300"/>
+ <fieldset class="swatches"><legend>Avatar color</legend>{Array.from({length:8},(_,i)=><button type="button" key={i} class={'c'+i} aria-label={'Color '+(i+1)} aria-pressed={i===color} onClick={()=>setColor(i)}/>)}</fieldset></Form></>}
+const Account=()=><><p>Signed in as <b>@{state.users.get(state.me)?.username}</b></p><Form label="Change password" submit={async f=>{const r=await call('POST','/me/password',f);toast(r.signedOut?`Password changed. ${r.signedOut} other ${r.signedOut===1?'device was':'devices were'} signed out.`:'Password changed','good')}}><Field label="Current password" name="current" type="password" required autocomplete="current-password"/><Field label="New password" name="password" type="password" required minlength="10" autocomplete="new-password" hint="At least 10 characters. Other devices are signed out."/></Form><hr/><button type="button" class="danger" onClick={signOut}>Sign out</button></>
+const Look=()=>{const [t,setT]=useState(pref.get('theme','auto'));return <fieldset class="choice"><legend>Theme</legend>{[['auto','Match system'],['dark','Dark'],['light','Light']].map(([v,n])=><label key={v}><input type="radio" name="theme" checked={t===v} onChange={()=>{setT(v);pref.set('theme',v);applyTheme(v)}}/> {n}</label>)}</fieldset>}
+export const UserSettings=()=><Tabs title="Settings" tabs={[{name:'Profile',Body:Profile},{name:'Account',Body:Account},{name:'Appearance',Body:Look},...userTabs]}/>
+export function Pins({channel}){
+ const [list,setList]=useState(null)
+ useEffect(()=>{call('GET',`/channels/${channel.id}/pins`).then(d=>{for(const u of d.users)if(!state.users.has(u.id))state.users.set(u.id,u);setList(d.messages)},e=>{toast(e.message);close()})},[])
+ return <Modal title="Pinned messages">{!list?<p class="dim">Loading…</p>:!list.length?<p class="dim">Nothing pinned yet.</p>:<ul class="results">{list.map(m=><li key={m.id}><button type="button" onClick={()=>{close();jumpTo(channel.id,m.id)}}><Avatar id={m.author} size="small"/><div><b>{nameOf(m.author)}</b> <time>{when(m.time)}</time><p>{m.content||'Attachment'}</p></div></button></li>)}</ul>}</Modal>
+}

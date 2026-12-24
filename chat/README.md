@@ -23,6 +23,7 @@ For access from other devices, put it behind a reverse proxy with HTTPS and set 
 - `server/perms.js`: role and channel permissions, with one place that decides who sees what
 - `server/api.js`: HTTP routes
 - `server/gateway.js`: live events over WebSocket
+- `client/`: Preact interface. Run `npm run build:chat` after changing it and commit `public/`
 - `test/`: run with `npm run test:chat`
 
 ## Security model
