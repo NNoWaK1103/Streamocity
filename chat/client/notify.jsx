@@ -41,7 +41,7 @@ serverTabs.push({name:'Notifications',Body:({sid})=><Choice scope={sid}/>})
 // --- Notifications while the app is closed
 const canPush=()=>!!state.push&&'serviceWorker' in navigator&&'PushManager' in globalThis&&!globalThis.OpenStreamApp
 const focus=()=>send('focus',{on:document.hasFocus()&&!document.hidden})
-hooks.sync.push(d=>{state.push=d.push;focus()})
+hooks.sync.push(d=>{state.push=d?.push??null;if(d)focus()})
 for(const [t,e] of [[globalThis,'focus'],[globalThis,'blur'],[document,'visibilitychange']])t.addEventListener(e,()=>state.phase==='app'&&focus())
 if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{if(e.data?.open)open(e.data.open)})
 const bytes=s=>Uint8Array.from(atob(s.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))
@@ -58,7 +58,7 @@ async function unsubscribe(){
 }
 // Signing in again, or as someone else, has to tie this device to the current session.
 let tied=0
-hooks.sync.push(d=>{if(tied!==d.me){tied=d.me;if(settings().push&&d.push&&canPush())subscribe().catch(()=>{})}})
+hooks.sync.push(d=>{if(!d)tied=0;else if(tied!==d.me){tied=d.me;if(settings().push&&d.push&&canPush())subscribe().catch(()=>{})}})
 function Tab(){
  const every=useStore().notify[0]?.level==='all',[s,setS]=useState(settings()),save=p=>{const n={...s,...p};setS(n);pref.set('notify',n)}
  const desktop=async on=>{if(on&&globalThis.OpenStreamApp?.askNotify)globalThis.OpenStreamApp.askNotify();else if(on){if(typeof Notification==='undefined')return toast('Desktop notifications are not available here');if(await Notification.requestPermission()!=='granted')return toast('Notifications are blocked in your browser settings')}save({desktop:on})}
