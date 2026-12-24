@@ -4,13 +4,10 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.DownloadManager;
-import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
-import android.app.PendingIntent;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
 import android.media.AudioManager;
@@ -43,6 +40,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class MainActivity extends Activity {
+    /** True while the person is looking at the app, so the background check stays quiet. */
+    static volatile boolean showing;
     private static final int MEDIA = 1, FILES = 2, NOTIFY = 3;
     private FrameLayout root;
     private WebView web;
@@ -64,12 +63,27 @@ public final class MainActivity extends Activity {
         });
         setContentView(root);
         String saved = getPreferences(MODE_PRIVATE).getString("server", "");
-        if (saved.isEmpty()) setup(""); else { origin = saved; open("/"); }
+        if (saved.isEmpty()) setup(""); else { origin = saved; String to = target(getIntent()); open(to.isEmpty() ? "/" : "/" + to); }
+    }
+
+    /** Where a tapped notification leads. Other apps can start this one too, so only a number is accepted. */
+    private static String target(Intent i) {
+        String channel = i == null ? null : i.getStringExtra("channel");
+        return channel != null && channel.matches("\\d{1,16}") ? "#/c/" + channel : "";
+    }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        String to = target(i);
+        if (web != null && !to.isEmpty()) web.evaluateJavascript("location.hash='" + to + "'", null);
     }
 
     private void setup(String message) {
         closeWeb();
         origin = "";
+        // What was seen on one server means nothing on the next.
+        Notices.background(this, false);
+        Notices.store(this).edit().remove("after").apply();
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
@@ -114,6 +128,8 @@ public final class MainActivity extends Activity {
     private void open(String path) {
         closeWeb();
         failed = false;
+        // Test builds only: lets the emulator check look inside the page.
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
         web.setBackgroundColor(getColor(R.color.ink));
         WebSettings s = web.getSettings();
@@ -210,16 +226,14 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public void call(boolean on) { runOnUiThread(() -> MainActivity.this.call(on)); }
         @JavascriptInterface public void askNotify() { runOnUiThread(() -> { if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFY); }); }
         @JavascriptInterface public void notify(String title, String body, String channel) {
-            NotificationManager m = getSystemService(NotificationManager.class);
-            if (!m.areNotificationsEnabled()) return;
-            m.createNotificationChannel(new NotificationChannel("messages", getString(R.string.messages), NotificationManager.IMPORTANCE_DEFAULT));
-            PendingIntent open = PendingIntent.getActivity(MainActivity.this, 0, new Intent(MainActivity.this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
-            m.notify("c" + channel, 2, new Notification.Builder(MainActivity.this, "messages").setSmallIcon(R.drawable.logo).setContentTitle(title).setContentText(body).setContentIntent(open).setAutoCancel(true).build());
+            Notices.show(MainActivity.this, title, body, channel);
         }
+        @JavascriptInterface public void background(boolean on) { Notices.background(MainActivity.this, on); }
+        @JavascriptInterface public void seen(String id) { if (id.matches("\\d{1,16}")) Notices.seen(MainActivity.this, Long.parseLong(id)); }
     }
 
-    @Override protected void onStart() { super.onStart(); visible = true; }
-    @Override protected void onStop() { visible = false; CookieManager.getInstance().flush(); super.onStop(); }
+    @Override protected void onStart() { super.onStart(); visible = true; showing = true; }
+    @Override protected void onStop() { visible = false; showing = false; CookieManager.getInstance().flush(); super.onStop(); }
     @Override protected void onDestroy() { closeWeb(); super.onDestroy(); }
 
     @SuppressLint("GestureBackNavigation") // The manifest opts out of predictive back, so this still runs.

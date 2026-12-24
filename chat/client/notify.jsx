@@ -18,7 +18,11 @@ function show(title,body,channel){
  if(!settings().desktop||typeof Notification==='undefined'||Notification.permission!=='granted')return
  try{const n=new Notification(title,{body,tag:'c'+channel,silent:true});n.onclick=()=>{focus();open(channel);n.close()}}catch{/* Mobile browsers need a service worker for this. */}
 }
+// The Android app checks for messages by itself while it is closed. It needs to know what this page already handled.
+const phone=globalThis.OpenStreamApp?.background?globalThis.OpenStreamApp:null
+if(phone)hooks.sync.push(d=>{if(!d)return phone.background(false);phone.background(settings().desktop);phone.seen(String(Math.max(0,...d.channels.map(c=>c.last))))})
 hooks.message.push((m,c,mentioned)=>{
+ phone?.seen(String(m.id))
  if(m.author===state.me||state.relations?.get(m.author)==='block'||state.status==='dnd')return
  const level=levelOf(c),s=settings();if(level==='none'||level==='mentions'&&!mentioned||document.hasFocus()&&state.channel===c.id)return
  if(s.sound)chime()
@@ -61,11 +65,11 @@ let tied=0
 hooks.sync.push(d=>{if(tied!==d.me){tied=d.me;if(settings().push&&d.push&&canPush())subscribe().catch(()=>{})}})
 function Tab(){
  const every=useStore().notify[0]?.level==='all',[s,setS]=useState(settings()),save=p=>{const n={...s,...p};setS(n);pref.set('notify',n)}
- const desktop=async on=>{if(on&&globalThis.OpenStreamApp?.askNotify)globalThis.OpenStreamApp.askNotify();else if(on){if(typeof Notification==='undefined')return toast('Desktop notifications are not available here');if(await Notification.requestPermission()!=='granted')return toast('Notifications are blocked in your browser settings')}save({desktop:on})}
+ const desktop=async on=>{if(on&&globalThis.OpenStreamApp?.askNotify)globalThis.OpenStreamApp.askNotify();else if(on){if(typeof Notification==='undefined')return toast('Desktop notifications are not available here');if(await Notification.requestPermission()!=='granted')return toast('Notifications are blocked in your browser settings')}save({desktop:on});phone?.background(on)}
  const away=async on=>{
   try{if(on){if(await Notification.requestPermission()!=='granted')return toast('Notifications are blocked in your browser settings');await subscribe()}else await unsubscribe();save({push:on})}
   catch(e){toast(e.name==='AbortError'||e.name==='NotAllowedError'?'This browser could not reach its push service':e.message)}
  }
- return <div class="stack"><p class="dim">You are notified about mentions, direct messages and calls.</p><label class="check"><input type="checkbox" checked={s.desktop} onChange={e=>desktop(e.currentTarget.checked)}/> Desktop notifications</label>{canPush()&&<label class="check"><input type="checkbox" checked={!!s.push} onChange={e=>away(e.currentTarget.checked)}/> Notify this device when the app is closed</label>}<label class="check"><input type="checkbox" checked={s.sound} onChange={e=>{save({sound:e.currentTarget.checked});if(e.currentTarget.checked)chime()}}/> Sounds</label><label class="check"><input type="checkbox" checked={every} onChange={e=>attempt('PUT','/notify/0',{level:e.currentTarget.checked?'all':'default'})}/> Also notify me about every server message</label><p class="dim">Each server and channel can have its own choice. Those choices follow your account. Sounds and desktop notifications are set on each device.</p></div>
+ return <div class="stack"><p class="dim">You are notified about mentions, direct messages and calls.</p><label class="check"><input type="checkbox" checked={s.desktop} onChange={e=>desktop(e.currentTarget.checked)}/> {phone?'Phone notifications':'Desktop notifications'}</label>{phone&&<small class="dim">While the app is closed, Android checks your server about every 15 minutes. It may wait longer to save battery.</small>}{canPush()&&<label class="check"><input type="checkbox" checked={!!s.push} onChange={e=>away(e.currentTarget.checked)}/> Notify this device when the app is closed</label>}<label class="check"><input type="checkbox" checked={s.sound} onChange={e=>{save({sound:e.currentTarget.checked});if(e.currentTarget.checked)chime()}}/> Sounds</label><label class="check"><input type="checkbox" checked={every} onChange={e=>attempt('PUT','/notify/0',{level:e.currentTarget.checked?'all':'default'})}/> Also notify me about every server message</label><p class="dim">Each server and channel can have its own choice. Those choices follow your account. Sounds and desktop notifications are set on each device.</p></div>
 }
 userTabs.push({name:'Notifications',Body:Tab})
