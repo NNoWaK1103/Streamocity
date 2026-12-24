@@ -5237,6 +5237,22 @@ function search(ctx) {
     const rows = db.all(`select m.* from messages m where ${where.join(" and ")} order by m.id desc limit 26`, ...args), messages = ctx.hydrate(rows.slice(0, 25), user);
     return { body: { messages, users: ctx.authors(messages), more: rows.length > 25 } };
   }
+  route("GET", "/mentions", ({ user, query }) => {
+    limits.take("search:" + user, 20, 20);
+    let before = query.has("before") ? int(Number(query.get("before")), "Before") : Number.MAX_SAFE_INTEGER;
+    const found = [], seen = /* @__PURE__ */ new Map(), visible = (c) => {
+      if (!seen.has(c)) seen.set(c, !!(perms.channel(user, c) & P.VIEW));
+      return seen.get(c);
+    };
+    for (let round = 0; round < 5 && found.length < 26; round++) {
+      const rows = db.all("select message_id id,channel_id channel from mentions where user_id=? and message_id<? order by message_id desc limit 200", user, before);
+      if (!rows.length) break;
+      before = rows.at(-1).id;
+      found.push(...rows.filter((r) => visible(r.channel)).map((r) => r.id));
+    }
+    const messages = ctx.hydrate(db.all("select * from messages where id in(select value from json_each(?)) order by id desc", JSON.stringify(found.slice(0, 25))), user);
+    return { body: { messages, users: ctx.authors(messages), more: found.length > 25 } };
+  });
   route("GET", "/servers/:server/search", ({ user, p, query }) => {
     perms.needServer(user, p.server, 0);
     return find(user, db.all("select id from channels where server_id=?", p.server).map((c) => c.id).filter((c) => perms.channel(user, c) & P.VIEW), query);

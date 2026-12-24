@@ -1,11 +1,11 @@
 import {useEffect,useLayoutEffect,useRef,useState} from 'preact/hooks'
 import {memo} from 'preact/compat'
-import {state,set,useStore,pref} from './store.js'
-import {attempt,call,discard,load,markRead,newer,older,post,typing} from './api.js'
+import {state,set,toast,useStore,pref} from './store.js'
+import {attempt,call,discard,load,markRead,newer,older,open,post,typing} from './api.js'
 import {Rich,day,full,time,when} from './format.jsx'
 import {Avatar,EmojiPicker,Icon,IconButton,confirmModal,nameOf} from './ui.jsx'
 import {emoji,quick} from './emoji.js'
-import {P,can,roleColor,channelTitle,emojisHere} from './model.js'
+import {P,can,roleColor,channelTitle,emojisHere,serverChannels} from './model.js'
 import {slots} from './slots.js'
 export const extras={composer:[],body:[]}
 const react=(m,e,mine)=>attempt(mine?'DELETE':'PUT',`/messages/${m.id}/reactions/${encodeURIComponent(e)}`)
@@ -47,6 +47,14 @@ export function jumpTo(channel,id){
  const show=()=>{const el=document.getElementById('m'+id);if(!el)return false;el.scrollIntoView({block:'center'});el.classList.add('flash');setTimeout(()=>el.classList.remove('flash'),1600);return true}
  if(!show())load(channel,id)
 }
+export function goTo(channel,id){
+ const c=state.channels.get(channel);set({modal:null})
+ if(!c||c.kind==='category')return toast('That link leads somewhere you cannot see')
+ if(state.channel!==channel)open(channel)
+ if(id)setTimeout(()=>jumpTo(channel,id),50)
+}
+// Links inside messages change only the part after #, so the page stays loaded.
+addEventListener('hashchange',()=>{const m=/^#\/c\/(\d+)(?:\/(\d+))?$/.exec(location.hash);if(m&&state.phase==='app'){goTo(+m[1],+m[2]);if(state.channel)history.replaceState(null,'','/#/c/'+state.channel)}})
 export function Messages({channel}){
  const s=useStore(),ref=useRef(),stick=useRef(true),height=useRef(0),firstId=useRef(0),aimed=useRef(0),[away,setAway]=useState(false)
  const box=s.messages.get(channel.id),list=box?.list??[]
@@ -104,11 +112,11 @@ export function Composer({channel}){
  if(!can(channel,P.SEND))return <p class="readonly">You can read this {channel.server?'channel':'conversation'} but not send messages.</p>
  const change=v=>{setText(v);drafts.set(channel.id,v)}
  const suggest=()=>{
-  const t=ref.current,before=t.value.slice(0,t.selectionStart),m=/(?:^|\s)([@:])([\w.]*)$/.exec(before)
+  const t=ref.current,before=t.value.slice(0,t.selectionStart),m=/(?:^|\s)([@:#])([\w.-]*)$/.exec(before)
   if(!m||m[1]===':'&&m[2].length<2)return setMenu(null)
   const q=m[2].toLowerCase(),start=t.selectionStart-m[2].length-1
   const people=channel.server?s.servers.find(x=>x.id===channel.server).members.map(x=>x.id):channel.recipients
-  const items=m[1]==='@'?[...people.map(id=>s.users.get(id)).filter(u=>u&&(u.username.includes(q)||u.display.toLowerCase().includes(q))).map(u=>({key:u.id,label:u.display,hint:'@'+u.username,id:u.id,value:'@'+u.username+' '})),...(can(channel,P.MENTION_ALL)&&channel.server&&'everyone'.startsWith(q)?[{key:'e',label:'everyone',hint:'Notify everyone here',value:'@everyone '}]:[])]
+  const items=m[1]==='#'?serverChannels(channel.server).filter(c=>c.server&&c.kind==='text'&&c.name.toLowerCase().includes(q)).map(c=>({key:c.id,label:'#'+c.name,value:'#'+c.name+' '})):m[1]==='@'?[...people.map(id=>s.users.get(id)).filter(u=>u&&(u.username.includes(q)||u.display.toLowerCase().includes(q))).map(u=>({key:u.id,label:u.display,hint:'@'+u.username,id:u.id,value:'@'+u.username+' '})),...(can(channel,P.MENTION_ALL)&&channel.server&&'everyone'.startsWith(q)?[{key:'e',label:'everyone',hint:'Notify everyone here',value:'@everyone '}]:[])]
    :[...emojisHere().filter(e=>e.name.includes(q)).map(e=>({key:e.name,file:e.file,label:`:${e.name}:`,value:`:${e.name}: `})),...emoji.filter(e=>e.name.includes(q)).map(e=>({key:e.char,label:e.char+' '+e.name,value:e.char+' '}))]
   setMenu(items.length?{items:items.slice(0,8),start,at:0}:null)
  }

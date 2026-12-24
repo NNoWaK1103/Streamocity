@@ -71,8 +71,8 @@ function snapshot(d,fresh){
  // Updates must leave someone on the friends page where they are.
  if(started&&!state.channel&&!state.server)return
  if(!state.channels.has(state.channel)){
-  const wanted=started?0:Number(location.hash.match(/^#\/c\/(\d+)$/)?.[1])||pref.get('channel',0),c=state.channels.get(wanted)
-  if(c&&c.kind!=='category'&&c.kind!=='voice')open(c.id)
+  const at=started?null:location.hash.match(/^#\/c\/(\d+)(?:\/(\d+))?$/),wanted=started?0:Number(at?.[1])||pref.get('channel',0),c=state.channels.get(wanted)
+  if(c&&c.kind!=='category'&&c.kind!=='voice'){open(c.id);if(at?.[2]&&c.id===+at[1])load(c.id,+at[2])}
   else{state.channel=0;const s=state.servers.find(s=>s.id===state.server)??state.servers[0];openServer(s?.id??0)}
  }else if(fresh)load(state.channel)
 }
