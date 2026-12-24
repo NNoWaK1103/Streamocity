@@ -9,7 +9,7 @@ async function cable(port){
  const pairs=new Set();let refuse=false,sent=0,trip=Infinity,act
  const server=net.createServer(a=>{if(refuse)return a.destroy();const b=net.connect(port,'127.0.0.1'),pair=[a,b];pairs.add(pair);for(const [x,y] of [[a,b],[b,a]]){x.on('data',d=>{if(!pair.dead)y.write(d);if(x===a){sent+=d.length;if(sent>trip){trip=Infinity;act()}}});x.on('error',()=>{});x.on('close',()=>{pairs.delete(pair);if(!pair.dead)y.destroy()})}})
  await new Promise(r=>server.listen(0,'127.0.0.1',r))
- return {port:server.address().port,freeze(){for(const p of pairs)p.dead=true},cut(){refuse=true;for(const p of pairs)for(const s of p)s.destroy()},mend(){refuse=false},after(bytes,job){trip=sent+bytes;act=job},get sent(){return sent},close(){for(const p of pairs)for(const s of p)s.destroy();server.close()}}
+ return {port:server.address().port,freeze(){for(const p of pairs)p.dead=true},cut(){refuse=true;for(const p of pairs)for(const s of p)s.destroy()},mend(){refuse=false},after(bytes,job){trip=sent+bytes;act=job},close(){for(const p of pairs)for(const s of p)s.destroy();server.close()}}
 }
 async function open(s,wire,user,browser){
  const base='http://127.0.0.1:'+wire.port,c=await browser.newContext({viewport:{width:1000,height:700}}),[name,value]=user.cookie().split('=');await c.addCookies([{name,value,url:base,httpOnly:true,sameSite:'Strict'}]);const p=await c.newPage();p.setDefaultTimeout(12000);await p.goto(base);await p.getByRole('textbox',{name:'Message'}).waitFor();return p
@@ -41,10 +41,12 @@ test('a message whose confirmation was lost is not posted twice',{timeout:70000}
 test('an upload continues after the line is cut and after it goes dead',{timeout:90000},async()=>{
  const s=await start({publicDir:'chat/public',beat:1200}),wire=await cable(+new URL(s.base).port),browser=await chromium.launch()
  try{
-  const w=await s.world(),p=await open(s,wire,w.owner,browser),pick=p.locator('.composer input[type=file]').first(),MB=1048576,data=Buffer.from(Uint8Array.from({length:14*MB},(_,i)=>i*31%253)),before=wire.sent
+  const w=await s.world(),p=await open(s,wire,w.owner,browser),pick=p.locator('.composer input[type=file]').first(),MB=1048576,data=Buffer.from(Uint8Array.from({length:14*MB},(_,i)=>i*31%253)),starts=[]
+  p.on('request',r=>{const m=/uploads\/[\w-]+\?from=(\d+)/.exec(r.url());if(m)starts.push(+m[1])})
   wire.after(5*MB,()=>{wire.cut();setTimeout(()=>{wire.mend();wire.after(5*MB,()=>wire.freeze())},600)})
   await pick.setInputFiles({name:'film.bin',mimeType:'application/octet-stream',buffer:data});await p.getByText(/Waiting for a connection/).first().waitFor();await p.getByText('14.0 MB').waitFor({timeout:45000})
-  assert.ok(wire.sent-before<22*MB,`sent ${((wire.sent-before)/MB).toFixed(1)} MB for a 14 MB file`)
+  // It lost the line twice, never went back, and never began again.
+  assert.ok(starts.length>=5,String(starts));assert.deepEqual(starts,starts.toSorted((x,y)=>x-y));assert.equal(starts.filter(n=>n===0).length,1,String(starts))
   await p.getByRole('textbox',{name:'Message'}).fill('here');await p.keyboard.press('Enter');const link=p.getByRole('link',{name:'film.bin'});await link.waitFor()
   const f=s.app.db.get("select id,size from files where name='film.bin'"),got=Buffer.from(await (await fetch(`${s.base}/api/files/${f.id}`,{headers:{cookie:w.owner.cookie()}})).arrayBuffer());assert.ok(got.equals(data),'the file arrived unchanged')
   // More files than the server takes at once simply wait their turn.
