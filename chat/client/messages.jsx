@@ -6,6 +6,7 @@ import {Rich,day,full,time,when} from './format.jsx'
 import {Avatar,EmojiPicker,Icon,IconButton,confirmModal,nameOf} from './ui.jsx'
 import {emoji,quick} from './emoji.js'
 import {P,can,roleColor,channelTitle} from './model.js'
+import {slots} from './slots.js'
 export const extras={composer:[],body:[]}
 const react=(m,e,mine)=>attempt(mine?'DELETE':'PUT',`/messages/${m.id}/reactions/${encodeURIComponent(e)}`)
 export const removeMessage=m=>confirmModal('Delete message?','This cannot be undone.','Delete',()=>call('DELETE','/messages/'+m.id))
@@ -15,11 +16,12 @@ function EditBox({m}){
  return <div class="editor"><textarea ref={ref} defaultValue={m.content} maxlength="4000" aria-label="Edit message" onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();set({editing:0})}else if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();save()}}}/>
   <small><button type="button" class="text" onClick={save}>Save</button> · <button type="button" class="text" onClick={()=>set({editing:0})}>Cancel</button></small></div>
 }
-const Message=memo(function Message({m,joined,editing,author,color,manage,write,mine,highlight,jump}){
- const [picking,setPicking]=useState(false)
+const Message=memo(function Message({m,joined,editing,author,color,manage,write,mine,highlight,jump,sid,hidden}){
+ const [picking,setPicking]=useState(false),[shown,setShown]=useState(false)
+ if(hidden&&!shown)return <li id={'m'+m.id} class="message"><span/><button type="button" class="text" onClick={()=>setShown(true)}>Blocked message. Show it</button></li>
  return <li id={'m'+m.id} class={`message${joined?' joined':''}${highlight?' hit':''}${picking?' active':''}`}>
   {m.reply&&<button type="button" class="quote" onClick={()=>jump(m.reply.id)}><Icon name="reply"/><b>{m.reply.author?nameOf(m.reply.author):''}</b><span>{m.reply.author?m.reply.content||'Attachment':'Original message was deleted'}</span></button>}
-  {joined?<time class="side" title={full(m.time)}>{time(m.time)}</time>:<Avatar id={m.author}/>}
+  {joined?<time class="side" title={full(m.time)}>{time(m.time)}</time>:<button type="button" class="face" aria-label={`Profile of ${author}`} onClick={()=>slots.profile?.(m.author,sid)}><Avatar id={m.author}/></button>}
   <div class="content">
    {!joined&&<div class="head"><b style={color?{color}:undefined}>{author}</b><time title={full(m.time)}>{when(m.time)}</time>{m.pinned&&<Icon name="pin"/>}</div>}
    {editing?<EditBox m={m}/>:m.content&&<Rich text={m.content}/>}
@@ -77,7 +79,7 @@ export function Messages({channel}){
   if(fresh)rows.push(<li class="day" key={'d'+m.id}><span>{day(m.time)}</span></li>)
   const unread=!split&&box.divider&&m.id>box.divider&&m.author!==s.me
   if(unread){split=true;if(prev)rows.push(<li class="day new" key="new"><span>New</span></li>)}
-  rows.push(<Message key={m.id} m={m} joined={!fresh&&!unread&&!m.reply&&prev.author===m.author&&m.time-prev.time<300000} editing={s.editing===m.id} author={nameOf(m.author)} color={roleColor(channel.server,m.author)} manage={manage} write={write} mine={m.author===s.me}
+  rows.push(<Message key={m.id} m={m} joined={!fresh&&!unread&&!m.reply&&prev.author===m.author&&m.time-prev.time<300000} editing={s.editing===m.id} author={nameOf(m.author)} color={roleColor(channel.server,m.author)} manage={manage} write={write} mine={m.author===s.me} sid={channel.server} hidden={s.relations?.get(m.author)==='block'}
    highlight={m.author!==s.me&&new RegExp(`(^|[^\\w.@])@(${s.users.get(s.me)?.username.replace(/[.]/g,'\\.')}|everyone|here)(?![\\w])`,'i').test(m.content)} jump={id=>jumpTo(channel.id,id)}/>)
   prev=m
  }

@@ -45,6 +45,7 @@ export async function signIn(path,body){await call('POST',path,body);retry=0;con
 export async function signOut(){await attempt('POST','/logout',{});signedOut();try{set({setup:await call('GET','/setup')})}catch{}}
 
 function snapshot(d,fresh){
+ const started=state.phase==='app'
  state.me=d.me;state.servers=d.servers;state.online=new Set(d.online)
  for(const u of d.users)state.users.set(u.id,u)
  state.channels=new Map(d.channels.map(c=>[c.id,c]))
@@ -52,8 +53,10 @@ function snapshot(d,fresh){
  if(fresh)state.messages=new Map()
  else for(const id of state.messages.keys())if(!state.channels.has(id))state.messages.delete(id)
  state.phase='app'
+ // Updates must leave someone on the friends page where they are.
+ if(started&&!state.channel&&!state.server)return
  if(!state.channels.has(state.channel)){
-  const wanted=Number(location.hash.match(/^#\/c\/(\d+)$/)?.[1])||pref.get('channel',0),c=state.channels.get(wanted)
+  const wanted=started?0:Number(location.hash.match(/^#\/c\/(\d+)$/)?.[1])||pref.get('channel',0),c=state.channels.get(wanted)
   if(c&&c.kind!=='category'&&c.kind!=='voice')open(c.id)
   else{state.channel=0;const s=state.servers.find(s=>s.id===state.server)??state.servers[0];openServer(s?.id??0)}
  }else if(fresh)load(state.channel)

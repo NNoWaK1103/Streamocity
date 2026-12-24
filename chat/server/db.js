@@ -24,6 +24,10 @@ create table mentions(message_id integer not null references messages on delete 
 create index mentions_message on mentions(message_id);
 create table invites(code text primary key,server_id integer not null references servers on delete cascade,creator_id integer not null references users,expires integer,max_uses integer,uses integer not null default 0);
 create table bans(server_id integer not null references servers on delete cascade,user_id integer not null references users on delete cascade,reason text not null default '',primary key(server_id,user_id)) without rowid;
+`,`
+create table relations(user_id integer not null references users on delete cascade,other_id integer not null references users on delete cascade,kind text not null,primary key(user_id,other_id)) without rowid;
+create table audit(id integer primary key,server_id integer not null references servers on delete cascade,user_id integer not null references users,action text not null,detail text not null,time integer not null);
+create index audit_server on audit(server_id,id);
 `]
 export function open(path){
  const db=new DatabaseSync(path)

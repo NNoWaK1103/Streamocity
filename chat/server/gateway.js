@@ -14,7 +14,7 @@ export function gateway({db,perms,snapshot,onMessage,onOffline}){
  const toUsers=(ids,type,data)=>{const body=raw(type,data);for(const id of new Set(ids))for(const c of users.get(id)??[])push(c,body)}
  const membersOf=server=>db.all('select user_id from members where server_id=?',server).map(r=>r.user_id)
  const audience=channel=>[...users.keys()].filter(u=>perms.channel(u,channel)&P.VIEW)
- const peersOf=user=>db.all('select distinct b.user_id id from members a join members b on a.server_id=b.server_id where a.user_id=?1 union select b.user_id from recipients a join recipients b on a.channel_id=b.channel_id where a.user_id=?1',user).map(r=>r.id)
+ const peersOf=user=>db.all('select distinct b.user_id id from members a join members b on a.server_id=b.server_id where a.user_id=?1 union select b.user_id from recipients a join recipients b on a.channel_id=b.channel_id where a.user_id=?1 union select other_id from relations where user_id=?1 and kind=\'friend\'',user).map(r=>r.id)
  const api={
   wss,online,toUsers,audience,membersOf,peersOf,
   toChannel:(channel,type,data)=>toUsers(audience(channel),type,data),

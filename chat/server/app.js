@@ -7,6 +7,7 @@ import {auth as makeAuth} from './auth.js'
 import {limiter} from './limits.js'
 import {gateway} from './gateway.js'
 import {build} from './api.js'
+import {social} from './social.js'
 import {Fail,need} from './errors.js'
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'}
 const COOKIE='openstream_session'
@@ -15,6 +16,7 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
  const allowed=origin?new URL(origin):undefined
  const ctx=build({db,perms,auth,limits,config:{open:openSignup}})
  ctx.gateway=gateway({db,perms,snapshot:ctx.snapshot})
+ social(ctx)
  const files=new Map()
  if(publicDir&&existsSync(publicDir))for(const f of readdirSync(publicDir))if(types[extname(f)])files.set('/'+f,[types[extname(f)],readFileSync(join(publicDir,f))])
  // Without a configured origin only loopback names are served, which defeats DNS rebinding.
