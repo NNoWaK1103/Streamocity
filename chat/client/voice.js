@@ -24,7 +24,9 @@ const signal=(to,data)=>send('voice:signal',{to,data})
 const flags=()=>({muted:voice.muted||voice.deaf,deaf:voice.deaf,screen:!!voice.screen,camera:!!voice.camera})
 const here=()=>voice.members.get(voice.channel)??[]
 const member=peer=>here().find(m=>m.peer===peer)
-export const viewers=kind=>[...outs.keys()].filter(k=>k.endsWith(':'+kind)).length
+const direct=kind=>[...outs].filter(([k])=>k.endsWith(':'+kind)).map(e=>e[1])
+export const viewers=kind=>new Set(direct(kind).flatMap(o=>[o.peer,...o.kids])).size
+export const passing=i=>[...outs.values()].filter(o=>o.from===i).length
 
 // --- Microphone
 export const ptt=()=>pref.get('ptt',{on:false,code:'Backquote'})
@@ -97,13 +99,37 @@ async function onVoice(from,d){
 const even=n=>Math.max(2,Math.round(n/2)*2),shrink=(s,k)=>({width:even(s.width*k),height:even(s.height*k)})
 const key=(peer,kind)=>peer+':'+kind
 function closeOut(k){const o=outs.get(k);if(o){outs.delete(k);o.pc.onconnectionstatechange=null;o.pc.close();changed()}}
-function closeIn(k){const i=voice.ins.get(k);if(i){voice.ins.delete(k);clearTimeout(i.timer);i.pc?.close();changed()}}
-async function serve(peer,kind,sid){
- const source=voice[kind];if(!source)return
- const k=key(peer,kind);closeOut(k)
- const pc=new RTCPeerConnection({iceServers:ice}),o={pc,sid,pending:[],adapt:source.settings.adapt?adapter():null};outs.set(k,o)
- pc.onicecandidate=e=>{if(e.candidate)signal(peer,{kind,sid,candidate:e.candidate,sender:true})}
- pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc.connectionState)&&outs.get(k)===o)closeOut(k)}
+function closeIn(k){
+ const i=voice.ins.get(k);if(!i)return
+ voice.ins.delete(k);clearTimeout(i.timer);clearTimeout(i.backup);drop(i);i.pc?.close();i.prev?.pc.close();changed()
+}
+// --- Passing a stream on. With "send once", a viewer who agreed forwards it to at most two others, one step deep.
+const KIDS=2
+export const helps=()=>pref.get('pass',false)
+export function setHelps(on){pref.set('pass',on);for(const i of voice.ins.values()){if(i.from===i.peer)signal(i.peer,{kind:i.kind,sid:i.sid,pass:on});if(!on)drop(i)}changed()}
+function drop(i){for(const [k,o] of [...outs])if(o.from===i){signal(o.peer,{kind:i.kind,sid:o.sid,origin:i.peer,sender:true,gone:true});closeOut(k)}}
+// Viewers who joined before a helper was ready move over to it. They keep the old picture until the new one arrives.
+function balance(kind){
+ if(!voice[kind]?.settings.once)return
+ for(const o of direct(kind)){
+  if(o.pass||o.only||o.moving||o.kids.size||o.pc.connectionState!=='connected')continue
+  const helper=direct(kind).find(h=>h.pass&&h.kids.size<KIDS&&h.pc.connectionState==='connected');if(!helper)return
+  o.moving=true;helper.kids.add(o.peer);signal(o.peer,{kind,sid:o.sid,sender:true,via:helper.peer})
+ }
+}
+const forget=(peer,kind)=>{for(const o of direct(kind))o.kids.delete(peer)}
+const reply=(i,data)=>signal(i.from,{kind:i.kind,sid:i.sid,origin:i.from===i.peer?undefined:i.peer,...data})
+// Another person's settings arrive over the network, so keep them within what this app would send.
+function quality(q){
+ const n=(v,min,max,d)=>Number.isFinite(v)?Math.min(max,Math.max(min,v)):d
+ return {width:n(q?.width,16,1920,854),height:n(q?.height,16,1080,480),fps:n(q?.fps,1,60,24),bitrate:n(q?.bitrate,50000,4500000,600000),audio:n(q?.audio,16000,96000,48000),codec:['AV1','H264','H265','VP9','VP8'].includes(q?.codec)?q.codec:'auto',hint:['text','motion','detail'].includes(q?.hint)?q.hint:'',adapt:q?.adapt!==false}
+}
+async function serve(peer,kind,sid,from,pass,only){
+ const source=from?{stream:from.stream,settings:from.quality,probe:{get videoWidth(){return from.stats?.width},get videoHeight(){return from.stats?.height}}}:voice[kind];if(!source)return
+ const origin=from?.peer,k=key(peer,kind)+(from?':'+origin:'');closeOut(k)
+ const pc=new RTCPeerConnection({iceServers:ice}),o={pc,sid,peer,from,source,pass,only,kids:new Set(),pending:[],adapt:source.settings.adapt?adapter():null};outs.set(k,o)
+ pc.onicecandidate=e=>{if(e.candidate)signal(peer,{kind,sid,origin,candidate:e.candidate,sender:true})}
+ pc.onconnectionstatechange=()=>{if(outs.get(k)!==o)return;if(['failed','closed'].includes(pc.connectionState))closeOut(k);else if(pc.connectionState==='connected'&&!from)balance(kind)}
  const s=source.settings
  for(const t of source.stream.getTracks()){
   const sender=pc.addTrack(t,source.stream)
@@ -113,26 +139,51 @@ async function serve(peer,kind,sid){
  const plan=await planOffer(pc,s.codec??'auto',{width:s.width,height:s.height,framerate:s.fps,bitrate:s.bitrate})
  await pc.setLocalDescription(await pc.createOffer())
  if(outs.get(k)!==o)return
- signal(peer,{kind,sid,sender:true,description:pc.localDescription,plan,budget:s.audio});changed()
+ const {width,height,fps,bitrate,audio,codec,hint,adapt}=s
+ signal(peer,{kind,sid,origin,sender:true,description:pc.localDescription,plan,budget:s.audio,quality:{width,height,fps,bitrate,audio,codec,hint,adapt}});changed()
 }
 // How long received video waits before it is shown. More hides an uneven connection, less feels more direct.
 const buffer=i=>{const ms=pref.get('buffer',0);for(const r of i.pc?.getReceivers()??[])if('jitterBufferTarget' in r)try{r.jitterBufferTarget=ms||null}catch{/* The browser keeps its own choice. */}}
 export function setBuffer(ms){pref.set('buffer',ms);for(const i of voice.ins.values())buffer(i);changed()}
-export function watch(peer,kind){
+// keep: go on showing the last picture while a replacement connects.
+export function watch(peer,kind,only,keep){
  const m=member(peer);if(!m)return
- const k=key(peer,kind);closeIn(k);wanted.add(m.user+':'+kind)
- const i={sid:crypto.randomUUID(),pending:[],peer,kind,user:m.user};voice.ins.set(k,i)
- signal(peer,{kind,sid:i.sid,watch:true})
+ const k=key(peer,kind),was=voice.ins.get(k),prev=keep&&was?was.live?was:was.prev:undefined
+ if(prev&&was===prev){clearTimeout(was.timer);clearTimeout(was.backup);drop(was)}else{if(prev)was.prev=null;closeIn(k)}
+ wanted.add(m.user+':'+kind)
+ const i={sid:crypto.randomUUID(),pending:[],peer,from:peer,kind,user:m.user,prev};voice.ins.set(k,i)
+ if(only instanceof Object){i.from=only.via;reply(i,{watch:true})}else signal(peer,{kind,sid:i.sid,watch:true,pass:helps(),only:!!only})
  i.timer=setTimeout(()=>{if(voice.ins.get(k)===i&&!i.stream){i.failed=true;changed()}},20000)
  changed()
 }
-export function unwatch(peer,kind){const m=member(peer);if(m)wanted.delete(m.user+':'+kind);signal(peer,{kind,stop:true,sid:voice.ins.get(key(peer,kind))?.sid});closeIn(key(peer,kind))}
+export function unwatch(peer,kind){const m=member(peer),i=voice.ins.get(key(peer,kind));if(m)wanted.delete(m.user+':'+kind);signal(peer,{kind,stop:true,sid:i?.sid});if(i&&i.from!==peer)reply(i,{stop:true});closeIn(key(peer,kind))}
+// Media is flowing on the new connection, so the old one can go.
+function arrived(i){
+ if(i.live||voice.ins.get(key(i.peer,i.kind))!==i)return
+ i.live=true;const old=i.prev;i.prev=null
+ if(old){old.pc.close();if(old.from===i.peer&&i.from!==i.peer)signal(i.peer,{kind:i.kind,sid:old.sid,moved:true})}
+ changed()
+}
+export const picture=i=>i?.prev?.stream??i?.stream
 async function onStream(from,d){
  if(!['screen','camera'].includes(d.kind))return
- const k=key(from,d.kind)
- if(d.watch)return serve(from,d.kind,d.sid)
+ const relayed=typeof d.origin==='string',k=key(from,d.kind)+(relayed?':'+d.origin:'')
+ if(d.watch&&relayed){
+  // Asked to pass on something this person is watching.
+  const i=voice.ins.get(key(d.origin,d.kind))
+  if(helps()&&i?.stream&&i.quality&&i.from===i.peer&&passing(i)-outs.has(k)<KIDS)return serve(from,d.kind,d.sid,i)
+  return signal(from,{kind:d.kind,sid:d.sid,origin:d.origin,sender:true,gone:true,only:true})
+ }
+ if(d.watch){
+  forget(from,d.kind)
+  const helper=voice[d.kind]?.settings.once&&!d.only&&direct(d.kind).find(o=>o.pass&&o.peer!==from&&o.kids.size<KIDS&&o.pc.connectionState==='connected')
+  if(!helper)return serve(from,d.kind,d.sid,null,d.pass===true,d.only===true)
+  closeOut(k);helper.kids.add(from);changed();return signal(from,{kind:d.kind,sid:d.sid,sender:true,via:helper.peer})
+ }
+ if(typeof d.pass==='boolean'){const o=outs.get(k);if(o?.sid===d.sid){o.pass=d.pass;balance(d.kind)}return}
+ if(d.moved){if(outs.get(k)?.sid===d.sid)closeOut(k);return}
  if(d.slow!==undefined){const o=outs.get(k);if(o?.sid===d.sid)o.slow=d.slow===true;return}
- if(d.stop){if(outs.get(k)?.sid===d.sid)closeOut(k);return}
+ if(d.stop){if(!relayed||outs.get(k)?.sid===d.sid)closeOut(k);if(!relayed)forget(from,d.kind);changed();return}
  if(!d.sender){
   const o=outs.get(k);if(o?.sid!==d.sid)return
   if(d.candidate)await candidate(o,d.candidate)
@@ -140,16 +191,26 @@ async function onStream(from,d){
   return
  }
  // Accept a stream only if this person asked for it.
- const i=voice.ins.get(k);if(i?.sid!==d.sid)return
+ const i=voice.ins.get(key(relayed?d.origin:from,d.kind));if(i?.sid!==d.sid||i.from!==from)return
+ if(d.gone)return watch(i.peer,i.kind,d.only===true,true)
+ if(d.via){
+  if(relayed)return
+  if(d.via===voice.self||!member(d.via))return watch(i.peer,i.kind,true,true)
+  // If the helper cannot deliver, go straight to the source.
+  let n=i
+  if(i.pc){watch(i.peer,i.kind,{via:d.via},true);n=voice.ins.get(key(i.peer,i.kind))}else{i.from=d.via;reply(i,{watch:true})}
+  n.backup=setTimeout(()=>{if(voice.ins.get(key(n.peer,n.kind))===n&&!n.live)watch(n.peer,n.kind,true,true)},8000)
+  return
+ }
  if(d.candidate){if(i.pc)await candidate(i,d.candidate);else i.pending.push(d.candidate);return}
  if(d.description?.type!=='offer'||i.pc)return
  const pc=i.pc=new RTCPeerConnection({iceServers:ice})
- pc.onicecandidate=e=>{if(e.candidate)signal(from,{kind:d.kind,sid:i.sid,candidate:e.candidate})}
- pc.ontrack=e=>{i.stream??=new MediaStream();i.stream.addTrack(e.track);if(e.track.kind==='audio')i.sound=true;i.failed=false;buffer(i);changed()}
- pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed'&&voice.ins.get(k)===i){i.failed=true;changed()}}
+ pc.onicecandidate=e=>{if(e.candidate)reply(i,{candidate:e.candidate})}
+ pc.ontrack=e=>{i.stream??=new MediaStream();i.stream.addTrack(e.track);if(e.track.kind==='audio')i.sound=true;i.failed=false;buffer(i);if(e.track.kind==='video')e.track.onunmute=()=>arrived(i);changed()}
+ pc.onconnectionstatechange=()=>{if(pc.connectionState!=='failed'||voice.ins.get(key(i.peer,i.kind))!==i)return;if(i.from!==i.peer)return watch(i.peer,i.kind,true,true);i.failed=true;drop(i);changed()}
  await pc.setRemoteDescription(d.description);await flush(i)
- await planAnswer(pc,d.plan);await answer(pc,d.budget)
- signal(from,{kind:d.kind,sid:i.sid,description:pc.localDescription})
+ i.quality=quality(d.quality);await planAnswer(pc,d.plan);await answer(pc,d.budget)
+ reply(i,{description:pc.localDescription})
 }
 async function start(kind,stream,settings){
  const track=stream.getVideoTracks()[0]
@@ -160,7 +221,7 @@ async function start(kind,stream,settings){
  voice[kind]={stream,settings,probe};track.onended=()=>stopStream(kind)
  send('voice:state',flags());changed()
 }
-export async function shareScreen(preset,{codec,audio,adapt=true}){
+export async function shareScreen(preset,{codec,audio,adapt=true,once=false}){
  const p=presets.find(x=>x.id===preset)??presets[2]
  stopStream('screen')
  const size={width:{max:p.width},height:{max:p.height},frameRate:{max:p.fps}}
@@ -168,7 +229,7 @@ export async function shareScreen(preset,{codec,audio,adapt=true}){
   audio:audio?{echoCancellation:false,noiseSuppression:false,autoGainControl:false,restrictOwnAudio:true,channelCount:{ideal:2},sampleRate:{ideal:48000}}:false})
  // Some browsers apply these limits only after capture begins.
  await stream.getVideoTracks()[0].applyConstraints(size).catch(()=>{})
- await start('screen',stream,{...p,codec:p.codec??codec,audio:audio||48000,adapt})
+ await start('screen',stream,{...p,codec:p.codec??codec,audio:audio||48000,adapt,once})
 }
 export async function shareCamera(){
  if(voice.camera)return stopStream('camera')
@@ -190,16 +251,18 @@ async function measure(){
   const v=[...stats.values()].find(r=>r.type==='inbound-rtp'&&r.kind==='video');if(!v)continue
   // Tell the sender when this computer drops frames it already received.
   const seen=(v.framesDecoded??0)+(v.framesDropped??0),lost=v.framesDropped??0,was=i.dropped;i.dropped={seen,lost}
-  if(was&&seen-was.seen>10&&!document.hidden){const slow=(lost-was.lost)/(seen-was.seen)>.25;i.drops=slow?(i.drops??0)+1:0;if((i.drops>=2)!==!!i.slow){i.slow=i.drops>=2;signal(i.peer,{kind:i.kind,sid:i.sid,slow:i.slow})}}
+  if(was&&seen-was.seen>10&&!document.hidden){const slow=(lost-was.lost)/(seen-was.seen)>.25;i.drops=slow?(i.drops??0)+1:0;if((i.drops>=2)!==!!i.slow){i.slow=i.drops>=2;reply(i,{slow:i.slow})}}
   const bytes=[...stats.values()].filter(r=>r.type==='inbound-rtp').reduce((a,r)=>a+(r.bytesReceived||0),0),old=i.last
-  i.last={bytes,at:v.timestamp}
+  i.last={bytes,at:v.timestamp};const size=i.stats?.width+'x'+i.stats?.height
   i.stats={width:v.frameWidth,height:v.frameHeight,fps:v.framesPerSecond,codec:stats.get(v.codecId)?.mimeType?.split('/')[1],kbps:old&&v.timestamp>old.at?Math.round((bytes-old.bytes)*8/(v.timestamp-old.at)):undefined,route:selectedRoute(stats)}
+  // Whoever this is passed on to follows a change of shape or size.
+  if(size!==v.frameWidth+'x'+v.frameHeight)for(const o of outs.values())if(o.from===i)o.resize?.()
  }
  for(const o of outs.values()){
   if(!o.adapt||o.pc.connectionState!=='connected')continue
   const stats=await o.pc.getStats().catch(()=>null),rows=[...stats?.values()??[]],v=rows.find(r=>r.type==='outbound-rtp'&&r.kind==='video'),pair=rows.find(r=>r.type==='candidate-pair'&&r.nominated)
   if(!v)continue
-  const source=voice[[...outs].find(e=>e[1]===o)?.[0].split(':')[1]],old=o.frames;o.frames={n:v.framesEncoded,at:v.timestamp}
+  const source=o.source,old=o.frames;o.frames={n:v.framesEncoded,at:v.timestamp}
   if(!old||!source||v.timestamp<=old.at)continue
   if(o.adapt.update({fps:(v.framesEncoded-old.n)*1000/(v.timestamp-old.at),target:source.settings.fps,reason:v.qualityLimitationReason,available:pair?.availableOutgoingBitrate,bitrate:source.settings.bitrate,slow:o.slow}))await o.resize?.()
  }
@@ -263,6 +326,8 @@ hooks.event.voice=d=>{
  const now=new Set(d.members.map(m=>m.peer))
  for(const p of [...mesh.keys()])if(!now.has(p))cut(p)
  for(const k of [...outs.keys()])if(!now.has(k.split(':')[0]))closeOut(k)
+ for(const o of outs.values())for(const p of o.kids)if(!now.has(p))o.kids.delete(p)
+ for(const i of [...voice.ins.values()])if(!now.has(i.from)&&now.has(i.peer))watch(i.peer,i.kind,false,true)
  // Losing the streaming permission stops capture too.
  const me=d.members.find(m=>m.peer===voice.self)
  if(me&&voice.confirmed)for(const kind of ['screen','camera'])if(voice.confirmed[kind]&&!me[kind]&&voice[kind])stopStream(kind)
