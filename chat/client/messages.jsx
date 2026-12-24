@@ -21,7 +21,7 @@ const Message=memo(function Message({m,joined,editing,author,color,manage,write,
  if(hidden&&!shown)return <li id={'m'+m.id} class="message"><span/><button type="button" class="text" onClick={()=>setShown(true)}>Blocked message. Show it</button></li>
  return <li id={'m'+m.id} class={`message${joined?' joined':''}${highlight?' hit':''}${picking?' active':''}`}>
   {m.reply&&<button type="button" class="quote" onClick={()=>jump(m.reply.id)}><Icon name="reply"/><b>{m.reply.author?nameOf(m.reply.author):''}</b><span>{m.reply.author?m.reply.content||'Attachment':'Original message was deleted'}</span></button>}
-  {joined?<time class="side" title={full(m.time)}>{time(m.time)}</time>:<button type="button" class="face" aria-label={`Profile of ${author}`} onClick={()=>slots.profile?.(m.author,sid)}><Avatar id={m.author}/></button>}
+  {joined?<time class="stamp" title={full(m.time)}>{time(m.time)}</time>:<button type="button" class="face" aria-label={`Profile of ${author}`} onClick={()=>slots.profile?.(m.author,sid)}><Avatar id={m.author}/></button>}
   <div class="content">
    {!joined&&<div class="head"><b style={color?{color}:undefined}>{author}</b><time title={full(m.time)}>{when(m.time)}</time>{m.pinned&&<Icon name="pin"/>}</div>}
    {editing?<EditBox m={m}/>:m.content&&<Rich text={m.content}/>}
