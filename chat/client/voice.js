@@ -207,7 +207,7 @@ function teardown(){for(const p of [...mesh.keys()])cut(p);for(const k of [...ou
 export function leave(quiet){
  if(!quiet)send('voice:leave',{})
  voice.channel=0;voice.phase='';voice.self='';voice.upload=voice.sentAt=undefined;teardown();stopStream('screen');stopStream('camera');wanted.clear()
- voice.mic?.getTracks().forEach(t=>t.stop());voice.mic=null;meter?.close().catch(()=>{});meter=null;clearInterval(loop);globalThis.OpenStreamApp?.call?.(false);voice.speaking=new Set();changed()
+ hooks.event.party?.({party:null,now:Date.now()});voice.mic?.getTracks().forEach(t=>t.stop());voice.mic=null;meter?.close().catch(()=>{});meter=null;clearInterval(loop);globalThis.OpenStreamApp?.call?.(false);voice.speaking=new Set();changed()
 }
 export function setMuted(on){voice.muted=on;if(!on)voice.deaf=false;pref.set('muted',on);refresh()}
 export function setDeaf(on){voice.deaf=on;refresh()}
@@ -230,7 +230,7 @@ hooks.sync.push(d=>{
 })
 hooks.event['voice:ready']=d=>{
  if(voice.channel!==d.channel)return send('voice:leave',{})
- teardown();voice.self=d.peer;voice.phase='live';ice=d.ice
+ teardown();voice.self=d.peer;voice.phase='live';ice=d.ice;hooks.event.party?.(d)
  for(const p of d.peers)callPeer(p.peer).catch(()=>cut(p.peer))
 }
 hooks.event['voice:left']=d=>{if(d.reason)toast(d.reason);leave(true)}

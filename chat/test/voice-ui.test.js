@@ -21,9 +21,9 @@ test('voice, screen sharing and calls carry real media',{timeout:90000},async()=
   await b.getByRole('button',{name:'Mute',exact:true}).click();await a.locator('.in-voice li',{hasText:'ann'}).locator('svg').waitFor()
   // Sharing sends nothing until somebody watches.
   await a.getByRole('button',{name:'Share screen'}).click();await shot(a,'share');await a.getByRole('button',{name:'Choose what to share'}).click()
-  await b.getByRole('button',{name:'Watch'}).waitFor();await a.waitForTimeout(800)
+  await b.getByRole('button',{name:'Watch',exact:true}).waitFor();await a.waitForTimeout(800)
   assert.equal(await a.evaluate(()=>total('outbound-rtp','video')),0)
-  await b.getByRole('button',{name:'Watch'}).click()
+  await b.getByRole('button',{name:'Watch',exact:true}).click()
   const video=b.locator('.stream.screen video');await video.waitFor();await b.waitForFunction(()=>{const v=document.querySelector('.stream.screen video');return v?.videoWidth>0&&v.currentTime>.5})
   await b.locator('.stream figcaption small',{hasText:'fps'}).waitFor()
   const size=await video.evaluate(v=>[v.videoWidth,v.videoHeight]);assert.ok(size[0]<=854&&size[1]<=480,size.join('x'))
