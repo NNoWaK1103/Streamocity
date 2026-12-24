@@ -155,6 +155,14 @@ export function social(ctx){
   target(user,p.server,p.user,P.KICK);need(perms.server(p.user,p.server),404,'Member not found')
   audit(p.server,user,'removed',getUser(p.user).display);ctx.remove(p.user,p.server);return {body:{}}
  })
+ // Everyone may name themselves. Naming others needs the right to moderate them.
+ route('PUT','/servers/:server/members/:user/nick',({user,p,body})=>{
+  if(p.user===user)perms.needServer(user,p.server,0);else target(user,p.server,p.user,P.KICK)
+  need(perms.server(p.user,p.server),404,'Member not found');limits.take('nick:'+user,20,600)
+  const nick=text(body.nick??'','Nickname',{min:0,max:32})||null;db.run('update members set nick=? where server_id=? and user_id=?',nick,p.server,p.user)
+  if(p.user!==user)audit(p.server,user,nick?'gave a nickname to':'cleared the nickname of',getUser(p.user).display)
+  perms.clear();ctx.joined(p.server);return {body:{}}
+ })
  // --- Timeouts. One timer waits for whichever ends next, and gives those people their access back.
  let timer
  const wake=()=>{

@@ -77,6 +77,9 @@ Each server, channel and conversation can notify you about every message, only m
 
 Set `PUSH=1` to offer notifications while the app is closed, in browsers and in the app installed from a browser. Each person turns this on for each device. It needs HTTPS, and on iPhone the app must be on the home screen first. These notifications travel through the browser maker's push service, such as Google, Mozilla, Apple or Microsoft. The text is encrypted for the receiving browser, but the service can see when a device is notified. Without `PUSH=1` nothing is sent to them. The Android app cannot receive these.
 
+## Nicknames
+Click a name in the member list to open a profile. On your own you can set a nickname that is used only in that server. People who can remove members can also name anyone below them. The profile always shows the username, so a nickname cannot hide who someone is.
+
 ## Getting around
 Press **Ctrl+K** to jump to any channel or conversation. Type `#` to link a channel. **Copy link** on a message gives an address that opens it, but only for people who can already see that channel. The **@** button lists everything that mentioned you.
 
