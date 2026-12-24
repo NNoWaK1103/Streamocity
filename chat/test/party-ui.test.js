@@ -17,7 +17,7 @@ test('two people watch their own copies in sync',{timeout:60000},async()=>{
   // Both report distance from the shared clock, so their difference is the real gap.
   const drift=p=>p.evaluate(()=>+document.querySelector('.party video').dataset.drift),gap=Math.abs(await drift(a)-await drift(b));console.log('Gap between viewers: '+gap+' ms');assert.ok(gap<200,'gap '+gap)
   if(shots)await b.screenshot({path:shots+'/party.png'})
-  await b.getByRole('button',{name:'Pause for everyone'}).click();await a.waitForFunction(()=>document.querySelector('.party video').paused)
+  await b.getByRole('button',{name:'Pause for everyone'}).click();for(const p of [a,b])await p.waitForFunction(()=>document.querySelector('.party video').paused);await b.getByRole('button',{name:'Play for everyone'}).waitFor()
   await b.getByLabel('Position for everyone').fill('0.5');await a.waitForFunction(()=>Math.abs(document.querySelector('.party video').currentTime-.5)<.1)
   await a.getByRole('button',{name:'Stop for everyone'}).click();await b.locator('.party').waitFor({state:'detached'})
   // A freshly recorded file carries no length, and must still work.
