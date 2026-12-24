@@ -14,3 +14,4 @@ chat/android/**/build/
 chat/android/local.properties
 android-log.txt
 android-screen.png
+android-emulator.txt
