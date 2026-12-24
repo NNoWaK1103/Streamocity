@@ -50,6 +50,8 @@ For access from other devices, put it behind a reverse proxy with HTTPS and set 
 3. Run `docker compose up -d --build`.
 4. Open the address straight away and create the first account, because the first one needs no invite.
 
+If `docker compose ps` shows `https` as unhealthy, another program is probably using port 443.
+
 Daily backups go to the `backups` volume. To reset a password, run `docker compose exec chat node host.cjs reset-password NAME`.
 
 Some mobile and office networks block direct calls. The optional relay carries those calls through your server, which then uses about as much upload and download as the calls do:

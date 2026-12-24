@@ -33,6 +33,12 @@ services:
     depends_on: {chat: {condition: service_healthy}}
     environment: {DOMAIN: "${DOMAIN}"}
     volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "certificates:/data"]
+    # Ready means listening. If another program holds the port, this shows it instead of failing silently.
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "443"]
+      interval: 10s
+      start_period: 30s
+      start_interval: 1s
   relay:
     profiles: [relay]
     image: coturn/coturn:4-alpine
