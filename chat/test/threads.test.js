@@ -36,3 +36,18 @@ run('custom emoji need permission, a free name and a real picture',async s=>{
  const e=s.app.ctx.snapshot(a.id).servers[0].emojis[0];assert.equal(e.name,'wave');assert.equal((await fetch(`${s.base}/api/files/${e.file}`,{headers:{cookie:a.cookie()}})).status,200)
  assert.equal((await w.owner.call('DELETE',`/servers/${w.server}/emojis/wave`)).status,200);assert.equal((await fetch(`${s.base}/api/files/${e.file}`,{headers:{cookie:a.cookie()}})).status,404)
 })
+run('emoji outlive the account that added them, and new members start caught up',async s=>{
+ const w=await s.world(),a=await s.user('ann',w.code),everyone=s.app.db.get('select id from roles').id
+ await w.owner.call('PATCH','/roles/'+everyone,{perms:P.VIEW|P.SEND|P.INVITE|P.CONNECT|P.STREAM|P.ATTACH|P.MANAGE_SERVER})
+ assert.equal((await fetch(`${s.base}/api/servers/${w.server}/emojis`,{method:'POST',body:PNG,headers:{origin:s.base,cookie:a.cookie(),'x-name':'wave'}})).status,201)
+ const m=(await w.owner.call('POST',`/channels/${w.general}/messages`,{content:'topic'})).body.message,id=(await a.call('POST',`/messages/${m.id}/thread`,{name:'Side'})).body.id
+ const inside=(await a.call('POST',`/channels/${id}/messages`,{content:'one'})).body.message
+ const bob=await s.user('bob',w.code),mine=s.app.ctx.snapshot(bob.id).channels;assert.equal(mine.find(c=>c.id===id).read,0);assert.ok(mine.find(c=>c.id===w.general).read>0)
+ const live=await bob.socket();await live.next('ready');await a.call('DELETE','/messages/'+inside.id);await live.next('thread',d=>d.thread.count===0)
+ assert.equal((await a.call('DELETE','/me',{password:'correct horse ann'})).status,200)
+ const e=s.app.ctx.snapshot(bob.id).servers[0].emojis[0];assert.equal((await fetch(`${s.base}/api/files/${e.file}`,{headers:{cookie:bob.cookie()}})).status,200)
+})
+run('one account cannot open endless connections',async s=>{
+ const w=await s.world(),open=[];for(let i=0;i<20;i++)open.push(await w.owner.socket())
+ await assert.rejects(w.owner.socket(),/429/);open[0].ws.close();await open[0].closed;await new Promise(r=>setTimeout(r,50));await w.owner.socket()
+})

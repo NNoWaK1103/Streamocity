@@ -91,6 +91,7 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
   socket.on('error',()=>socket.destroy())
   const session=req.url==='/gateway'&&goodHost(req)&&goodOrigin(req)?auth.session(cookie(req)):undefined
   if(!session)return socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
+  if(ctx.gateway.connections(session.user).length>=20)return socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n')
   ctx.gateway.accept(req,socket,head,session)
  })
  return {server,ctx,db,

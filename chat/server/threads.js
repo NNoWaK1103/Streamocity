@@ -22,5 +22,8 @@ export function threads(ctx){
   const t=db.get('select parent_id,thread_of from channels where id=?',id)
   if(t?.thread_of&&t.parent_id)ctx.gateway.toChannel(t.parent_id,'thread',{id:t.thread_of,channel:t.parent_id,thread:summary(t.thread_of)})
  }
- ctx.onPost.push((_,channel)=>{if(db.get('select thread_of from channels where id=?',channel).thread_of)setImmediate(()=>{if(!ctx.closed)update(channel)})})
+ // Runs just after the change is saved, so the count is the new one.
+ const soon=channel=>{if(db.get('select thread_of from channels where id=?',channel)?.thread_of)setImmediate(()=>{if(!ctx.closed)update(channel)})}
+ ctx.onPost.push((_,channel)=>soon(channel))
+ ctx.onMessageDelete.push((_,channel)=>soon(channel))
 }
