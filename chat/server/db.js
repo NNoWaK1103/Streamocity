@@ -41,6 +41,8 @@ insert into messages_fts(messages_fts) values('rebuild');
 alter table channels add column thread_of integer;create unique index channels_thread on channels(thread_of) where thread_of is not null;create index channels_parent on channels(parent_id);
 alter table users add column status text not null default 'online';alter table users add column note text not null default '';
 create table emojis(id integer primary key,server_id integer not null references servers on delete cascade,name text not null,file_id text not null,unique(server_id,name));
+`,`
+create table notify(user_id integer not null references users on delete cascade,scope integer not null,level text not null,until integer,primary key(user_id,scope)) without rowid;create index notify_scope on notify(scope);
 `]
 export function open(path){
  const db=new DatabaseSync(path)

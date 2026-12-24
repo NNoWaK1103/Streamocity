@@ -54,6 +54,9 @@ Apps ask for a server address or invite link, and require HTTPS except on the sa
 ## Threads, emoji and status
 A thread starts from one message and always has its channel's permissions. Server managers can add custom emoji, used as `:name:` in that server's messages. **Invisible** shows you as offline to everyone else, although sending or typing still reveals that you are here. **Do not disturb** silences notifications and incoming call alerts.
 
+## Notifications
+Each server, channel and conversation can notify you about every message, only mentions, or nothing, for a set time or until you change it. These choices follow your account. Sounds and desktop notifications are chosen on each device. A muted channel still shows a badge when someone mentions you.
+
 ## Files
 Large PNG, JPEG and WebP pictures are resized to 2048 pixels before upload. JPEG photos are always redrawn, which removes location and camera details. Other files are sent unchanged and keep any details stored inside them. The server decides a file's type from its contents, and unknown types always download instead of opening. Attachments follow the permissions of their channel.
 
