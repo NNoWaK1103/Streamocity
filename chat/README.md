@@ -22,6 +22,7 @@ Without installing dependencies, run `Start-Chat.cmd` on Windows or `Start-Chat.
 | `TURN_URLS`, `TURN_SECRET` | Optional relay for networks that block direct connections, using coturn's `use-auth-secret` |
 | `MAX_UPLOAD_MB`, `USER_QUOTA_MB` | Largest single file, and total space for each person. Defaults 25 and 2048 |
 | `BACKUP_DIR`, `BACKUP_KEEP` | Folder for a daily backup, and how many to keep. Off by default, keeps 7 |
+| `PUSH=1` | Offer notifications while the app is closed. Uses the browser makers' push services |
 | `ICE_SERVERS` | Extra WebRTC servers as JSON |
 
 For access from other devices, put it behind a reverse proxy with HTTPS and set `ORIGIN`. Browsers only allow microphones and screen capture on HTTPS or localhost.
@@ -56,6 +57,8 @@ A thread starts from one message and always has its channel's permissions. Serve
 
 ## Notifications
 Each server, channel and conversation can notify you about every message, only mentions, or nothing, for a set time or until you change it. These choices follow your account. Sounds and desktop notifications are chosen on each device. A muted channel still shows a badge when someone mentions you.
+
+Set `PUSH=1` to offer notifications while the app is closed, in browsers and in the app installed from a browser. Each person turns this on for each device. It needs HTTPS, and on iPhone the app must be on the home screen first. These notifications travel through the browser maker's push service, such as Google, Mozilla, Apple or Microsoft. The text is encrypted for the receiving browser, but the service can see when a device is notified. Without `PUSH=1` nothing is sent to them. The Android app cannot receive these.
 
 ## Files
 Large PNG, JPEG and WebP pictures are resized to 2048 pixels before upload. JPEG photos are always redrawn, which removes location and camera details. Other files are sent unchanged and keep any details stored inside them. The server decides a file's type from its contents, and unknown types always download instead of opening. Attachments follow the permissions of their channel.

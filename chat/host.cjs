@@ -2199,7 +2199,7 @@ var require_extension = __commonJS({
   "node_modules/ws/lib/extension.js"(exports2, module2) {
     "use strict";
     var { tokenChars } = require_validation();
-    function push(dest, name, elem) {
+    function push2(dest, name, elem) {
       if (dest[name] === void 0) dest[name] = [elem];
       else dest[name].push(elem);
     }
@@ -2229,7 +2229,7 @@ var require_extension = __commonJS({
             if (end === -1) end = i;
             const name = header.slice(start, end);
             if (code === 44) {
-              push(offers, name, params2);
+              push2(offers, name, params2);
               params2 = /* @__PURE__ */ Object.create(null);
             } else {
               extensionName = name;
@@ -2248,9 +2248,9 @@ var require_extension = __commonJS({
               throw new SyntaxError(`Unexpected character at index ${i}`);
             }
             if (end === -1) end = i;
-            push(params2, header.slice(start, end), true);
+            push2(params2, header.slice(start, end), true);
             if (code === 44) {
-              push(offers, extensionName, params2);
+              push2(offers, extensionName, params2);
               params2 = /* @__PURE__ */ Object.create(null);
               extensionName = void 0;
             }
@@ -2296,9 +2296,9 @@ var require_extension = __commonJS({
               value = value.replace(/\\/g, "");
               mustUnescape = false;
             }
-            push(params2, paramName, value);
+            push2(params2, paramName, value);
             if (code === 44) {
-              push(offers, extensionName, params2);
+              push2(offers, extensionName, params2);
               params2 = /* @__PURE__ */ Object.create(null);
               extensionName = void 0;
             }
@@ -2315,16 +2315,16 @@ var require_extension = __commonJS({
       if (end === -1) end = i;
       const token = header.slice(start, end);
       if (extensionName === void 0) {
-        push(offers, token, params2);
+        push2(offers, token, params2);
       } else {
         if (paramName === void 0) {
-          push(params2, token, true);
+          push2(params2, token, true);
         } else if (mustUnescape) {
-          push(params2, paramName, token.replace(/\\/g, ""));
+          push2(params2, paramName, token.replace(/\\/g, ""));
         } else {
-          push(params2, paramName, token);
+          push2(params2, paramName, token);
         }
-        push(offers, extensionName, params2);
+        push2(offers, extensionName, params2);
       }
       return offers;
     }
@@ -2357,7 +2357,7 @@ var require_websocket = __commonJS({
     var net = require("net");
     var querystring = require("querystring");
     var tls = require("tls");
-    var { randomBytes: randomBytes6, createHash: createHash3 } = require("crypto");
+    var { randomBytes: randomBytes7, createHash: createHash3 } = require("crypto");
     var { Duplex, Readable } = require("stream");
     var { URL: URL2 } = require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -2911,7 +2911,7 @@ var require_websocket = __commonJS({
         }
       }
       const defaultPort = isSecure ? 443 : 80;
-      const key = randomBytes6(16).toString("base64");
+      const key = randomBytes7(16).toString("base64");
       const request = isSecure ? https.request : http2.request;
       const protocolSet = /* @__PURE__ */ new Set();
       let perMessageDeflate;
@@ -3852,14 +3852,14 @@ var require_websocket_server = __commonJS({
 
 // chat/server/main.js
 var import_node_fs4 = require("node:fs");
-var import_node_crypto6 = require("node:crypto");
+var import_node_crypto7 = require("node:crypto");
 var import_node_path4 = require("node:path");
 
 // chat/server/app.js
 var import_node_http = __toESM(require("node:http"), 1);
 var import_node_zlib = require("node:zlib");
 var import_node_fs2 = require("node:fs");
-var import_node_crypto5 = require("node:crypto");
+var import_node_crypto6 = require("node:crypto");
 var import_node_path2 = require("node:path");
 var import_node_os = require("node:os");
 
@@ -3908,6 +3908,9 @@ alter table users add column status text not null default 'online';alter table u
 create table emojis(id integer primary key,server_id integer not null references servers on delete cascade,name text not null,file_id text not null,unique(server_id,name));
 `, `
 create table notify(user_id integer not null references users on delete cascade,scope integer not null,level text not null,until integer,primary key(user_id,scope)) without rowid;create index notify_scope on notify(scope);
+`, `
+create table settings(key text primary key,value text not null) without rowid;
+create table push(endpoint text primary key,user_id integer not null references users on delete cascade,session text not null references sessions(hash) on delete cascade,p256dh text not null,auth text not null,created integer not null);create index push_user on push(user_id);create index push_session on push(session);
 `];
 function open(path) {
   const db = new import_node_sqlite.DatabaseSync(path);
@@ -4141,15 +4144,15 @@ function gateway({ db, perms, snapshot, onMessage, onOffline, beforeSync }) {
   const wss = new import_websocket_server.default({ noServer: true, maxPayload: 128 * 1024, perMessageDeflate: { threshold: 2048, serverNoContextTakeover: true, clientNoContextTakeover: true, concurrencyLimit: 4 } }), users = /* @__PURE__ */ new Map();
   let closed = false;
   const online = (user) => users.has(user), unseen = /* @__PURE__ */ new Set(), visible = (user) => users.has(user) && !unseen.has(user);
-  function push(c, raw2) {
+  function push2(c, raw3) {
     if (c.readyState !== 1) return;
     if (c.bufferedAmount > 4 * 1024 * 1024) return c.terminate();
-    c.send(raw2);
+    c.send(raw3);
   }
-  const raw = (type, data) => JSON.stringify({ type, data });
+  const raw2 = (type, data) => JSON.stringify({ type, data });
   const toUsers = (ids, type, data) => {
-    const body = raw(type, data);
-    for (const id of new Set(ids)) for (const c of users.get(id) ?? []) push(c, body);
+    const body = raw2(type, data);
+    for (const id of new Set(ids)) for (const c of users.get(id) ?? []) push2(c, body);
   };
   const membersOf = (server) => db.all("select user_id from members where server_id=?", server).map((r) => r.user_id);
   const audience = (channel) => [...users.keys()].filter((u) => perms.channel(u, channel) & P.VIEW);
@@ -4163,8 +4166,8 @@ function gateway({ db, perms, snapshot, onMessage, onOffline, beforeSync }) {
       stale.delete(id);
       const set = users.get(id);
       if (set?.size) {
-        const body = raw("sync", snapshot(id));
-        for (const c of set) push(c, body);
+        const body = raw2("sync", snapshot(id));
+        for (const c of set) push2(c, body);
       }
       if (Date.now() >= until) break;
     }
@@ -4228,7 +4231,7 @@ function gateway({ db, perms, snapshot, onMessage, onOffline, beforeSync }) {
             if (!unseen.delete(c.user)) toUsers(peersOf(c.user), "presence", { user: c.user, online: false });
           }
         });
-        push(c, raw("ready", snapshot(c.user)));
+        push2(c, raw2("ready", snapshot(c.user)));
         if (first && visible(c.user)) toUsers(peersOf(c.user).filter((u) => u !== c.user), "presence", { user: c.user, online: true });
       });
     },
@@ -4355,10 +4358,12 @@ function build({ db, perms, auth: auth2, limits, config }) {
     });
     const m = hydrate([message(id)], 0)[0];
     ctx.gateway.toChannel(channel, "message", { message: m, user: getUser(user), mentions: targets, nonce: nonce ?? void 0 });
+    for (const f of ctx.afterPost) f(m, targets);
     return m;
   }
   ctx.beforePost = [];
   ctx.onPost = [];
+  ctx.afterPost = [];
   function invite(code) {
     const i = typeof code === "string" ? db.get("select * from invites where code=?", code) : void 0;
     need(i && (!i.expires || i.expires > Date.now()) && (!i.max_uses || i.uses < i.max_uses), 404, "This invite is invalid or has expired");
@@ -4717,6 +4722,7 @@ function voice(ctx, { ice = [], turn, limit = 10 } = {}) {
       const others = view(channel);
       room.set(v.peer, v);
       c.voice = v;
+      if (!others.length && kind !== "voice") ctx.onRing?.(channel, c.user);
       tell(c, "voice:ready", { channel, peer: v.peer, peers: others, ice: servers(), party: parties.get(channel) ?? null, now: Date.now() });
       announce(channel);
     },
@@ -5042,10 +5048,136 @@ function search(ctx) {
   });
 }
 
+// chat/server/push.js
+var import_node_crypto5 = require("node:crypto");
+var b64 = (b) => Buffer.from(b).toString("base64url");
+var raw = (s) => Buffer.from(s, "base64url");
+var SERVICES = [/^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /^web\.push\.apple\.com$/, /^[\w-]+\.notify\.windows\.com$/];
+function encrypt(message, { p256dh, auth: auth2 }, { salt = (0, import_node_crypto5.randomBytes)(16), key } = {}) {
+  const mine = (0, import_node_crypto5.createECDH)("prime256v1");
+  key ? mine.setPrivateKey(key) : mine.generateKeys();
+  const theirs = raw(p256dh), shared = mine.computeSecret(theirs), own = mine.getPublicKey();
+  const ikm = (0, import_node_crypto5.hkdfSync)("sha256", shared, raw(auth2), Buffer.concat([Buffer.from("WebPush: info\0"), theirs, own]), 32);
+  const part = (info, n) => Buffer.from((0, import_node_crypto5.hkdfSync)("sha256", ikm, salt, Buffer.from(`Content-Encoding: ${info}\0`), n));
+  const c = (0, import_node_crypto5.createCipheriv)("aes-128-gcm", part("aes128gcm", 16), part("nonce", 12)), head = Buffer.alloc(21);
+  salt.copy(head);
+  head.writeUInt32BE(4096, 16);
+  head[20] = own.length;
+  return Buffer.concat([head, own, c.update(message), c.update(Buffer.from([2])), c.final(), c.getAuthTag()]);
+}
+function push(ctx, { contact, allow, log = console.error } = {}) {
+  const { db, route, limits } = ctx;
+  if (!contact) {
+    ctx.extend.push(() => ({ push: null }));
+    return { close() {
+    } };
+  }
+  let pair = db.get("select value from settings where key='push'")?.value;
+  if (!pair) {
+    const k = (0, import_node_crypto5.createECDH)("prime256v1");
+    k.generateKeys();
+    pair = JSON.stringify({ open: b64(k.getPublicKey()), secret: b64(k.getPrivateKey()) });
+    db.run("insert into settings values('push',?)", pair);
+  }
+  const { open: open2, secret } = JSON.parse(pair), point = raw(open2), signer = (0, import_node_crypto5.createPrivateKey)({ format: "jwk", key: { kty: "EC", crv: "P-256", d: secret, x: b64(point.subarray(1, 33)), y: b64(point.subarray(33)) } });
+  ctx.extend.push(() => ({ push: open2 }));
+  const trusted = (v) => {
+    try {
+      const u = new URL(v);
+      return allow ? allow(u) : u.protocol === "https:" && !u.port && !u.username && SERVICES.some((s) => s.test(u.hostname));
+    } catch {
+      return false;
+    }
+  };
+  const tokens = /* @__PURE__ */ new Map();
+  function token(origin) {
+    const old = tokens.get(origin), now = Math.floor(Date.now() / 1e3);
+    if (old && old.until > now + 600) return old.value;
+    const until = now + 43200, body = b64(JSON.stringify({ typ: "JWT", alg: "ES256" })) + "." + b64(JSON.stringify({ aud: origin, exp: until, sub: contact })), value = body + "." + b64((0, import_node_crypto5.sign)("sha256", Buffer.from(body), { key: signer, dsaEncoding: "ieee-p1363" }));
+    tokens.set(origin, { until, value });
+    return value;
+  }
+  const queue = [];
+  let active = 0, closed = false, warned = 0;
+  async function deliver({ sub, data, ttl }) {
+    const r = await fetch(sub.endpoint, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(1e4), headers: { TTL: String(ttl), Urgency: "high", "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", Authorization: `vapid t=${token(new URL(sub.endpoint).origin)}, k=${open2}` }, body: encrypt(data, sub) });
+    await r.body?.cancel();
+    if (closed) return;
+    if (r.status === 404 || r.status === 410) db.run("delete from push where endpoint=?", sub.endpoint);
+    else if (!r.ok) throw Error("status " + r.status);
+  }
+  function pump() {
+    while (active < 8 && queue.length && !closed) {
+      active++;
+      deliver(queue.shift()).catch((e) => {
+        if (!closed && Date.now() - warned > 36e5) {
+          warned = Date.now();
+          log("Push delivery problem: " + e.message);
+        }
+      }).finally(() => {
+        active--;
+        pump();
+      });
+    }
+  }
+  const looking = (user) => ctx.gateway.connections(user).some((c) => c.focused);
+  function send(user, message, ttl = 86400) {
+    if (looking(user) || db.get("select status from users where id=?", user).status === "dnd") return;
+    const data = Buffer.from(JSON.stringify(message));
+    for (const sub of db.all("select endpoint,p256dh,auth from push where user_id=?", user)) if (queue.length < 5e3) queue.push({ sub, data, ttl });
+    pump();
+  }
+  const names = (id) => ctx.getUser(id).display, clip = (s) => [...s.replace(/\|\|[^]*?\|\|/g, "[spoiler]")].slice(0, 180).join("");
+  const wanting = (channel) => {
+    const c = db.get("select id,server_id,parent_id,thread_of,name from channels where id=?", channel);
+    return { c, people: db.all(`select distinct user_id id from push where user_id in(select user_id from ${c.server_id ? "members where server_id" : "recipients where channel_id"}=?)`, c.server_id ?? c.id).map((r) => r.id).filter((u) => ctx.perms.channel(u, channel) & 1) };
+  };
+  const ignores = (user, other) => db.get("select 1 from relations where user_id=? and other_id=? and kind='block'", user, other);
+  ctx.afterPost.push((m, targets) => {
+    const { c, people } = wanting(m.channel);
+    for (const u of people) {
+      if (u === m.author || ignores(u, m.author)) continue;
+      const level = ctx.levelOf(u, c);
+      if (level === "none" || level === "mentions" && !targets.includes(u)) continue;
+      send(u, { title: c.server_id ? `${names(m.author)} in #${c.name}` : names(m.author), body: clip(m.content) || "Sent a file", channel: c.id });
+    }
+  });
+  ctx.onRing = (channel, from) => {
+    const { c, people } = wanting(channel);
+    for (const u of people) if (u !== from && !ignores(u, from) && ctx.levelOf(u, c) !== "none") send(u, { title: names(from), body: "Incoming call", channel }, 30);
+  };
+  route("POST", "/push", ({ user, session, body }) => {
+    limits.take("push:" + user, 20, 600);
+    const endpoint = text(body.endpoint, "Address", { max: 1e3 }), { p256dh, auth: auth2 } = body.keys ?? {};
+    need(trusted(endpoint), 400, "This browser uses a push service that is not supported");
+    need(typeof p256dh === "string" && raw(p256dh).length === 65 && raw(p256dh)[0] === 4 && typeof auth2 === "string" && raw(auth2).length === 16, 400, "The browser sent an invalid key");
+    try {
+      encrypt("", { p256dh, auth: auth2 });
+    } catch {
+      need(false, 400, "The browser sent an invalid key");
+    }
+    db.run("insert into push values(?,?,?,?,?,?) on conflict do update set user_id=excluded.user_id,session=excluded.session,p256dh=excluded.p256dh,auth=excluded.auth,created=excluded.created", endpoint, user, session, p256dh, auth2, Date.now());
+    db.run("delete from push where user_id=?1 and endpoint not in(select endpoint from push where user_id=?1 order by created desc limit 10)", user);
+    return { status: 201, body: {} };
+  });
+  route("POST", "/push/remove", ({ user, body }) => {
+    db.run("delete from push where endpoint=? and user_id=?", text(body.endpoint, "Address", { max: 1e3 }), user);
+    return { body: {} };
+  });
+  return { close() {
+    closed = true;
+    queue.length = 0;
+  } };
+}
+
 // chat/server/notify.js
 function notify(ctx) {
   const { db, perms, route } = ctx;
   const read = (user) => Object.fromEntries(db.all("select scope,level,until from notify where user_id=? and (until is null or until>?)", user, Date.now()).map((r) => [r.scope, { level: r.level, until: r.until }]));
+  ctx.levelOf = (user, c) => {
+    const n = read(user), at = (id) => id && n[id]?.level;
+    return at(c.id) || c.thread_of && at(c.parent_id) || at(c.server_id) || (c.server_id ? n[0]?.level ?? "mentions" : "all");
+  };
   ctx.extend.push((user) => ({ notify: read(user) }));
   route("PUT", "/notify/:scope", ({ user, p, body }) => {
     const scope = Number(p.scope);
@@ -5396,12 +5528,12 @@ function social(ctx) {
 // chat/server/app.js
 var types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
 var COOKIE = "openstream_session";
-function createApp({ database = ":memory:", origin, open: openSignup = false, trustProxy = false, publicDir, voice: voiceOptions, filesDir, maxFile, quota, log = console.error } = {}) {
+function createApp({ database = ":memory:", origin, open: openSignup = false, trustProxy = false, publicDir, voice: voiceOptions, push: pushOptions, filesDir, maxFile, quota, log = console.error } = {}) {
   const db = open(database), perms = permissions(db), auth2 = auth(db), limits = limiter();
   const allowed = origin ? new URL(origin) : void 0;
   const ctx = build({ db, perms, auth: auth2, limits, config: { open: openSignup } });
   const calls = voice(ctx, voiceOptions);
-  ctx.gateway = gateway({ db, perms, snapshot: ctx.snapshot, onMessage: calls.onMessage, onOffline: calls.onOffline, beforeSync: calls.sweep });
+  ctx.gateway = gateway({ db, perms, snapshot: ctx.snapshot, onMessage: (c, m) => m?.type === "focus" ? c.focused = m.data?.on === true : calls.onMessage(c, m), onOffline: calls.onOffline, beforeSync: calls.sweep });
   social(ctx);
   ctx.raw = [];
   const temporary = filesDir ? void 0 : (0, import_node_fs2.mkdtempSync)((0, import_node_path2.join)((0, import_node_os.tmpdir)(), "openstream-chat-"));
@@ -5409,11 +5541,12 @@ function createApp({ database = ":memory:", origin, open: openSignup = false, tr
   search(ctx);
   threads(ctx);
   notify(ctx);
+  const pushes = push(ctx, { log, ...pushOptions });
   const files2 = /* @__PURE__ */ new Map();
   if (publicDir && (0, import_node_fs2.existsSync)(publicDir)) {
     for (const f of (0, import_node_fs2.readdirSync)(publicDir)) if (types[(0, import_node_path2.extname)(f)]) {
       const body = (0, import_node_fs2.readFileSync)((0, import_node_path2.join)(publicDir, f)), type = types[(0, import_node_path2.extname)(f)];
-      files2.set("/" + f, [type, body, /^(text|application|image.svg)/.test(type) ? (0, import_node_zlib.brotliCompressSync)(body, { params: { [import_node_zlib.constants.BROTLI_PARAM_QUALITY]: 9 } }) : void 0, '"' + (0, import_node_crypto5.createHash)("sha256").update(body).digest("base64url").slice(0, 24) + '"']);
+      files2.set("/" + f, [type, body, /^(text|application|image.svg)/.test(type) ? (0, import_node_zlib.brotliCompressSync)(body, { params: { [import_node_zlib.constants.BROTLI_PARAM_QUALITY]: 9 } }) : void 0, '"' + (0, import_node_crypto6.createHash)("sha256").update(body).digest("base64url").slice(0, 24) + '"']);
     }
   }
   const goodHost = (req) => {
@@ -5502,6 +5635,7 @@ function createApp({ database = ":memory:", origin, open: openSignup = false, tr
       ctx.gateway.close();
       limits.stop();
       uploads.close();
+      pushes.close();
       server.close(() => {
         db.close();
         if (temporary) (0, import_node_fs2.rmSync)(temporary, { recursive: true, force: true });
@@ -5633,14 +5767,14 @@ function daily(dir, run = () => (0, import_node_child_process.spawn)(process.exe
 }
 
 // chat/server/main.js
-var { PORT = 4790, HOST = "127.0.0.1", ORIGIN, DATA = "chat-data", OPEN_REGISTRATION, TRUST_PROXY, ICE_SERVERS, TURN_URLS, TURN_SECRET, STUN_PORT = ORIGIN ? "3478" : "0", VOICE_LIMIT = "10", MAX_UPLOAD_MB = "25", USER_QUOTA_MB = "2048", BACKUP_DIR, BACKUP_KEEP = "7" } = process.env;
+var { PORT = 4790, HOST = "127.0.0.1", ORIGIN, DATA = "chat-data", OPEN_REGISTRATION, TRUST_PROXY, ICE_SERVERS, TURN_URLS, TURN_SECRET, STUN_PORT = ORIGIN ? "3478" : "0", VOICE_LIMIT = "10", MAX_UPLOAD_MB = "25", USER_QUOTA_MB = "2048", BACKUP_DIR, BACKUP_KEEP = "7", PUSH } = process.env;
 async function resetPassword(name) {
   const path = (0, import_node_path4.join)(DATA, "chat.db");
   if (!name || !(0, import_node_fs4.existsSync)(path)) throw Error(name ? "No database found in " + DATA : "Give a username");
   const db = open(path), user = db.get("select id from users where username=?", name);
   try {
     if (!user) throw Error("Nobody uses that username");
-    const password = (0, import_node_crypto6.randomBytes)(12).toString("base64url"), hash = await hashPassword(password);
+    const password = (0, import_node_crypto7.randomBytes)(12).toString("base64url"), hash = await hashPassword(password);
     db.tx(() => {
       db.run("update users set password=? where id=?", hash, user.id);
       db.run("delete from sessions where user_id=?", user.id);
@@ -5676,8 +5810,9 @@ async function main() {
     console.error("Set both TURN_URLS and TURN_SECRET");
     process.exit(1);
   }
+  if (PUSH === "1" && !ORIGIN?.startsWith("https:")) console.error("PUSH needs an https ORIGIN, so it is off");
   (0, import_node_fs4.mkdirSync)(DATA, { recursive: true, mode: 448 });
-  const app = createApp({ filesDir: (0, import_node_path4.join)(DATA, "files"), maxFile: +MAX_UPLOAD_MB * 1048576, quota: +USER_QUOTA_MB * 1048576, database: (0, import_node_path4.join)(DATA, "chat.db"), origin: ORIGIN, open: OPEN_REGISTRATION === "1", trustProxy: TRUST_PROXY === "1", voice: { ice, limit: +VOICE_LIMIT, turn: TURN_URLS ? { urls: TURN_URLS.split(","), secret: TURN_SECRET } : void 0 }, publicDir: process.env.PUBLIC_DIR || "chat/public" });
+  const app = createApp({ filesDir: (0, import_node_path4.join)(DATA, "files"), maxFile: +MAX_UPLOAD_MB * 1048576, quota: +USER_QUOTA_MB * 1048576, database: (0, import_node_path4.join)(DATA, "chat.db"), origin: ORIGIN, open: OPEN_REGISTRATION === "1", trustProxy: TRUST_PROXY === "1", voice: { ice, limit: +VOICE_LIMIT, turn: TURN_URLS ? { urls: TURN_URLS.split(","), secret: TURN_SECRET } : void 0 }, push: PUSH === "1" && ORIGIN?.startsWith("https:") ? { contact: new URL(ORIGIN).origin } : void 0, publicDir: process.env.PUBLIC_DIR || "chat/public" });
   const port = await app.listen(+PORT, HOST);
   console.log("OpenStream Chat is ready at " + (ORIGIN || "http://127.0.0.1:" + port));
   if (BACKUP_DIR) daily(BACKUP_DIR);

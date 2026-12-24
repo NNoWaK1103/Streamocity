@@ -86,9 +86,10 @@ export function build({db,perms,auth,limits,config}){
   })
   const m=hydrate([message(id)],0)[0]
   ctx.gateway.toChannel(channel,'message',{message:m,user:getUser(user),mentions:targets,nonce:nonce??undefined})
+  for(const f of ctx.afterPost)f(m,targets)
   return m
  }
- ctx.beforePost=[];ctx.onPost=[]
+ ctx.beforePost=[];ctx.onPost=[];ctx.afterPost=[]
 
  // --- Accounts
  function invite(code){

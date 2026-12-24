@@ -35,6 +35,7 @@ export function voice(ctx,{ice=[],turn,limit=10}={}){
    flags(v,d,bits)
    const others=view(channel)
    room.set(v.peer,v);c.voice=v
+   if(!others.length&&kind!=='voice')ctx.onRing?.(channel,c.user)
    tell(c,'voice:ready',{channel,peer:v.peer,peers:others,ice:servers(),party:parties.get(channel)??null,now:Date.now()})
    announce(channel)
   },

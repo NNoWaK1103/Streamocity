@@ -43,6 +43,9 @@ alter table users add column status text not null default 'online';alter table u
 create table emojis(id integer primary key,server_id integer not null references servers on delete cascade,name text not null,file_id text not null,unique(server_id,name));
 `,`
 create table notify(user_id integer not null references users on delete cascade,scope integer not null,level text not null,until integer,primary key(user_id,scope)) without rowid;create index notify_scope on notify(scope);
+`,`
+create table settings(key text primary key,value text not null) without rowid;
+create table push(endpoint text primary key,user_id integer not null references users on delete cascade,session text not null references sessions(hash) on delete cascade,p256dh text not null,auth text not null,created integer not null);create index push_user on push(user_id);create index push_session on push(session);
 `]
 export function open(path){
  const db=new DatabaseSync(path)

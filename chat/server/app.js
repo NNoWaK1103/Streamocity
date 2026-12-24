@@ -13,18 +13,19 @@ import {build} from './api.js'
 import {voice} from './voice.js'
 import {files as attachments} from './files.js'
 import {search} from './search.js'
+import {push} from './push.js'
 import {notify} from './notify.js'
 import {threads} from './threads.js'
 import {social} from './social.js'
 import {Fail,need} from './errors.js'
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'}
 const COOKIE='openstream_session'
-export function createApp({database=':memory:',origin,open:openSignup=false,trustProxy=false,publicDir,voice:voiceOptions,filesDir,maxFile,quota,log=console.error}={}){
+export function createApp({database=':memory:',origin,open:openSignup=false,trustProxy=false,publicDir,voice:voiceOptions,push:pushOptions,filesDir,maxFile,quota,log=console.error}={}){
  const db=open(database),perms=permissions(db),auth=makeAuth(db),limits=limiter()
  const allowed=origin?new URL(origin):undefined
  const ctx=build({db,perms,auth,limits,config:{open:openSignup}})
  const calls=voice(ctx,voiceOptions)
- ctx.gateway=gateway({db,perms,snapshot:ctx.snapshot,onMessage:calls.onMessage,onOffline:calls.onOffline,beforeSync:calls.sweep})
+ ctx.gateway=gateway({db,perms,snapshot:ctx.snapshot,onMessage:(c,m)=>m?.type==='focus'?c.focused=m.data?.on===true:calls.onMessage(c,m),onOffline:calls.onOffline,beforeSync:calls.sweep})
  social(ctx)
  ctx.raw=[] // Handlers that stream their own request or response body.
  const temporary=filesDir?undefined:mkdtempSync(join(tmpdir(),'openstream-chat-'))
@@ -32,6 +33,7 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
  search(ctx)
  threads(ctx)
  notify(ctx)
+ const pushes=push(ctx,{log,...pushOptions})
  const files=new Map()
  if(publicDir&&existsSync(publicDir))for(const f of readdirSync(publicDir))if(types[extname(f)]){
   const body=readFileSync(join(publicDir,f)),type=types[extname(f)]
@@ -96,5 +98,5 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
  })
  return {server,ctx,db,
   listen:(port=0,host='127.0.0.1')=>new Promise((ok,no)=>{server.once('error',no);server.listen(port,host,()=>ok(server.address().port))}),
-  close:()=>new Promise(ok=>{ctx.closed=true;ctx.gateway.close();limits.stop();uploads.close();server.close(()=>{db.close();if(temporary)rmSync(temporary,{recursive:true,force:true});ok()});server.closeAllConnections()})}
+  close:()=>new Promise(ok=>{ctx.closed=true;ctx.gateway.close();limits.stop();uploads.close();pushes.close();server.close(()=>{db.close();if(temporary)rmSync(temporary,{recursive:true,force:true});ok()});server.closeAllConnections()})}
 }
