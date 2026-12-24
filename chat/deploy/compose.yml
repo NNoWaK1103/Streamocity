@@ -39,7 +39,6 @@ services:
     restart: unless-stopped
     # It must never become a way into the server's own private network.
     command:
-      - -n
       - --log-file=stdout
       - --use-auth-secret
       - --static-auth-secret=${TURN_SECRET:-}
@@ -50,7 +49,6 @@ services:
       - --max-port=49200
       - --no-tls
       - --no-dtls
-      - --no-cli
       - --no-multicast-peers
       - --user-quota=12
       - --denied-peer-ip=0.0.0.0-0.255.255.255
