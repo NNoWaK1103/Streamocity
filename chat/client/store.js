@@ -1,5 +1,5 @@
 import {useEffect,useReducer} from 'preact/hooks'
-export const state={phase:'loading',setup:null,me:0,servers:[],channels:new Map(),users:new Map(),online:new Set(),server:0,channel:0,messages:new Map(),typing:new Map(),connected:false,modal:null,toast:null,drawer:'',reply:null,editing:0}
+export const state={phase:'loading',setup:null,me:0,servers:[],notify:{},channels:new Map(),users:new Map(),online:new Set(),server:0,channel:0,messages:new Map(),typing:new Map(),connected:false,modal:null,toast:null,drawer:'',reply:null,editing:0}
 const listeners=new Set()
 let queued=false
 export function changed(){

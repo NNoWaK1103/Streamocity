@@ -46,7 +46,7 @@ export async function signOut(){await attempt('POST','/logout',{});signedOut();t
 
 function snapshot(d,fresh){
  const started=state.phase==='app'
- state.me=d.me;state.status=d.status;state.servers=d.servers;state.online=new Set(d.online)
+ state.me=d.me;state.status=d.status;state.notify=d.notify;state.servers=d.servers;state.online=new Set(d.online)
  for(const u of d.users)state.users.set(u.id,u)
  state.channels=new Map(d.channels.map(c=>[c.id,c]))
  for(const f of hooks.sync)f(d)
@@ -91,6 +91,7 @@ const events={
  },
  presence({user,online}){online?state.online.add(user):state.online.delete(user);state.online=new Set(state.online)},
  status(d){state.status=d.status},
+ notify(d){state.notify=d},
  thread(d){update(d,m=>({...m,thread:d.thread}))},
  user(u){state.users.set(u.id,u)},
  read({channel,message}){const c=state.channels.get(channel);if(c){c.read=Math.max(c.read,message);if(c.read>=c.last)c.mentions=0}}

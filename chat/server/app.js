@@ -13,6 +13,7 @@ import {build} from './api.js'
 import {voice} from './voice.js'
 import {files as attachments} from './files.js'
 import {search} from './search.js'
+import {notify} from './notify.js'
 import {threads} from './threads.js'
 import {social} from './social.js'
 import {Fail,need} from './errors.js'
@@ -30,6 +31,7 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
  const uploads=attachments(ctx,{dir:filesDir??temporary,maxFile,quota})
  search(ctx)
  threads(ctx)
+ notify(ctx)
  const files=new Map()
  if(publicDir&&existsSync(publicDir))for(const f of readdirSync(publicDir))if(types[extname(f)]){
   const body=readFileSync(join(publicDir,f)),type=types[extname(f)]

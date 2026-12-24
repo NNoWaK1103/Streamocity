@@ -3906,6 +3906,8 @@ insert into messages_fts(messages_fts) values('rebuild');
 alter table channels add column thread_of integer;create unique index channels_thread on channels(thread_of) where thread_of is not null;create index channels_parent on channels(parent_id);
 alter table users add column status text not null default 'online';alter table users add column note text not null default '';
 create table emojis(id integer primary key,server_id integer not null references servers on delete cascade,name text not null,file_id text not null,unique(server_id,name));
+`, `
+create table notify(user_id integer not null references users on delete cascade,scope integer not null,level text not null,until integer,primary key(user_id,scope)) without rowid;create index notify_scope on notify(scope);
 `];
 function open(path) {
   const db = new import_node_sqlite.DatabaseSync(path);
@@ -5040,6 +5042,34 @@ function search(ctx) {
   });
 }
 
+// chat/server/notify.js
+function notify(ctx) {
+  const { db, perms, route } = ctx;
+  const read = (user) => Object.fromEntries(db.all("select scope,level,until from notify where user_id=? and (until is null or until>?)", user, Date.now()).map((r) => [r.scope, { level: r.level, until: r.until }]));
+  ctx.extend.push((user) => ({ notify: read(user) }));
+  route("PUT", "/notify/:scope", ({ user, p, body }) => {
+    const scope = Number(p.scope);
+    need(Number.isSafeInteger(scope) && scope >= 0, 404, "Not found");
+    if (scope) {
+      if (db.get("select 1 from servers where id=?", scope)) perms.needServer(user, scope, 0);
+      else perms.needChannel(user, scope, P.VIEW);
+    }
+    need(["default", "all", "mentions", "none"].includes(body.level), 400, "Choose what to be notified about");
+    const minutes = body.minutes ?? null;
+    need(minutes === null || body.level === "none" && Number.isInteger(minutes) && minutes > 0 && minutes <= 43200, 400, "Choose how long to mute");
+    if (body.level === "default") db.run("delete from notify where user_id=? and scope=?", user, scope);
+    else db.run("insert into notify values(?,?,?,?) on conflict do update set level=excluded.level,until=excluded.until", user, scope, body.level, minutes && Date.now() + minutes * 6e4);
+    const all = read(user);
+    ctx.gateway.toUsers([user], "notify", all);
+    return { body: {} };
+  });
+  ctx.onChannelDelete.push((id) => db.run("delete from notify where scope=?", id));
+  ctx.onServerDelete.push((id) => db.run("delete from notify where scope=? or scope in(select id from channels where server_id=?)", id, id));
+  ctx.onLeave.push((user, server) => {
+    if (server) db.run("delete from notify where user_id=? and (scope=? or scope in(select id from channels where server_id=?))", user, server, server);
+  });
+}
+
 // chat/server/threads.js
 function threads(ctx) {
   const { db, perms, route, limits } = ctx;
@@ -5376,6 +5406,7 @@ function createApp({ database = ":memory:", origin, open: openSignup = false, tr
   const uploads = files(ctx, { dir: filesDir ?? temporary, maxFile, quota });
   search(ctx);
   threads(ctx);
+  notify(ctx);
   const files2 = /* @__PURE__ */ new Map();
   if (publicDir && (0, import_node_fs2.existsSync)(publicDir)) {
     for (const f of (0, import_node_fs2.readdirSync)(publicDir)) if (types[(0, import_node_path2.extname)(f)]) {
