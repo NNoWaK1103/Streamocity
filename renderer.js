@@ -20,7 +20,7 @@ export function renderer(v,c,mode,split,label,filter={value:'Fast'},gpuFactory,m
   gl.beginQuery(timer.TIME_ELAPSED_EXT,query)
   return true
  }
- let gpu,pending=false,unavailable=false,edgeProgram
+ let gpu,pending=false,unavailable=false,edgeProgram,cubicProgram,sharpProgram
  function hideGPU(){if(gpu&&!gpu.canvas.hidden)gpu.canvas.hidden=true}
  function failure(e){
   if(metrics&&!metrics.webgpuFailure)metrics.webgpuFailure=e?.stage||'device or validation error'
@@ -133,6 +133,67 @@ export function renderer(v,c,mode,split,label,filter={value:'Fast'},gpuFactory,m
   gl.drawArrays(gl.TRIANGLES,0,3)
   gl.useProgram(program)
  }
+ // Holds a picture between two passes.
+ function buffer(w,h){
+  if(!fbo){fbo=gl.createFramebuffer();enhanced=texture()}
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo)
+  if(w!==bufferW||h!==bufferH){
+   gl.bindTexture(gl.TEXTURE_2D,enhanced)
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null)
+   gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,enhanced,0)
+   if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Filter buffer unavailable')
+   bufferW=w;bufferH=h
+  }
+ }
+ // Enlarges with a bicubic curve in five samples, then sharpens at the final size.
+ // The sharpening is weakest where contrast is already high, so edges gain no halos.
+ function crisp(w,h){
+  if(!cubicProgram){
+   cubicProgram=build(`precision highp float;
+   uniform sampler2D frame;in vec2 uv;out vec4 color;
+   void main(){
+    vec2 size=vec2(textureSize(frame,0)),p=uv*size,c=floor(p-.5)+.5,f=p-c;
+    vec2 w0=f*(-.5+f*(1.-.5*f)),w1=1.+f*f*(-2.5+1.5*f),w2=f*(.5+f*(2.-1.5*f)),w3=f*f*(-.5+.5*f);
+    vec2 w=w1+w2,a=(c-1.)/size,b=(c+w2/w)/size,d=(c+2.)/size;
+    float top=w.x*w0.y,left=w0.x*w.y,mid=w.x*w.y,right=w3.x*w.y,low=w.x*w3.y;
+    // The four corners weigh almost nothing and are left out.
+    vec3 sum=texture(frame,vec2(b.x,a.y)).rgb*top+texture(frame,vec2(a.x,b.y)).rgb*left+texture(frame,b).rgb*mid+texture(frame,vec2(d.x,b.y)).rgb*right+texture(frame,vec2(b.x,d.y)).rgb*low;
+    // Staying within the four nearest pixels prevents halos around subtitles.
+    ivec2 i=ivec2(c),m=ivec2(size)-1;
+    vec3 A=texelFetch(frame,clamp(i,ivec2(0),m),0).rgb,B=texelFetch(frame,clamp(i+ivec2(1,0),ivec2(0),m),0).rgb;
+    vec3 C=texelFetch(frame,clamp(i+ivec2(0,1),ivec2(0),m),0).rgb,D=texelFetch(frame,clamp(i+1,ivec2(0),m),0).rgb;
+    color=vec4(clamp(sum/(top+left+mid+right+low),min(min(A,B),min(C,D)),max(max(A,B),max(C,D))),1.);
+   }`)
+   sharpProgram=build(`precision highp float;
+   uniform sampler2D frame;uniform sampler2D original;uniform bool compare;in vec2 uv;out vec4 color;
+   void main(){
+    ivec2 p=ivec2(gl_FragCoord.xy),m=textureSize(frame,0)-1;
+    vec3 a=texelFetch(frame,p,0).rgb;
+    vec3 l=texelFetch(frame,max(p-ivec2(1,0),ivec2(0)),0).rgb;
+    vec3 r=texelFetch(frame,min(p+ivec2(1,0),m),0).rgb;
+    vec3 u=texelFetch(frame,max(p-ivec2(0,1),ivec2(0)),0).rgb;
+    vec3 b=texelFetch(frame,min(p+ivec2(0,1),m),0).rgb;
+    vec3 lo=min(a,min(min(l,r),min(u,b))),hi=max(a,max(max(l,r),max(u,b)));
+    vec3 w=-.14*sqrt(clamp(min(lo,1.-hi)/max(hi,.001),0.,1.));
+    color=vec4(clamp((a+(l+r+u+b)*w)/(1.+4.*w),lo-.02,hi+.02),1.);
+    if(compare&&uv.x<.5)color=texture(original,uv);
+    if(compare&&abs(uv.x-.5)<.001)color=vec4(.45,.92,.78,1.);
+   }`)
+   gl.useProgram(sharpProgram)
+   gl.uniform1i(gl.getUniformLocation(sharpProgram,'original'),1)
+   gl.sharpSplit=gl.getUniformLocation(sharpProgram,'compare')
+  }
+  buffer(w,h)
+  gl.bindTexture(gl.TEXTURE_2D,source)
+  gl.useProgram(cubicProgram)
+  gl.drawArrays(gl.TRIANGLES,0,3)
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null)
+  gl.bindTexture(gl.TEXTURE_2D,enhanced)
+  gl.useProgram(sharpProgram)
+  gl.uniform1i(gl.sharpSplit,split.checked)
+  gl.drawArrays(gl.TRIANGLES,0,3)
+  gl.useProgram(program)
+ }
  function detail(w,h){
   if(!detailProgram){
    detailProgram=build(`precision highp float;
@@ -150,17 +211,8 @@ export function renderer(v,c,mode,split,label,filter={value:'Fast'},gpuFactory,m
     vec3 delta=(a-(l+r+u+b)*.25)*gain;
     color=vec4(clamp(a+clamp(delta,vec3(-.10),vec3(.10)),lo,hi),1.);
    }`)
-   fbo=gl.createFramebuffer()
-   enhanced=texture()
   }
-  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo)
-  if(w!==bufferW||h!==bufferH){
-   gl.bindTexture(gl.TEXTURE_2D,enhanced)
-   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null)
-   gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,enhanced,0)
-   if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Detail buffer unavailable')
-   bufferW=w;bufferH=h
-  }
+  buffer(w,h)
   gl.bindTexture(gl.TEXTURE_2D,source)
   gl.useProgram(detailProgram)
   gl.viewport(0,0,w,h)
@@ -172,7 +224,7 @@ export function renderer(v,c,mode,split,label,filter={value:'Fast'},gpuFactory,m
  }
  const stage=c.parentElement
  let boxW=stage.clientWidth,boxH=stage.clientHeight
- const ceiling=()=>['Detail','Edge','Clean'].includes(filter.value)?3:2
+ const ceiling=()=>['Detail','Edge','Clean','Crisp'].includes(filter.value)?3:2
  function reset(){last=slow=good=0;level=ceiling()}
  reset()
  function schedule(){
@@ -257,9 +309,11 @@ export function renderer(v,c,mode,split,label,filter={value:'Fast'},gpuFactory,m
    }else gl.texSubImage2D(gl.TEXTURE_2D,0,0,0,gl.RGBA,gl.UNSIGNED_BYTE,v)
    const detailed=filter.value==='Detail'&&(!auto||level===3)
    const single=(filter.value==='Edge'||filter.value==='Clean')&&(!auto||level===3)
+   const crisped=filter.value==='Crisp'&&(!auto||level===3)
    const timed=beginTiming()
    try{
    if(single)edge()
+   else if(crisped)crisp(w,height)
    else{
    if(detailed)detail(inputW,inputH)
    gl.uniform1i(gl.linearOnly,filter.value==='Linear')
@@ -267,7 +321,7 @@ export function renderer(v,c,mode,split,label,filter={value:'Fast'},gpuFactory,m
    }
    }finally{if(timed)gl.endQuery(timer.TIME_ELAPSED_EXT)}
    if(c.hidden)c.hidden=false
-   const text=w+' × '+height+' · '+(single?filter.value:detailed?'Detail':filter.value==='Linear'?'Linear':filter.value==='GPU'?'Fast · WebGL fallback':'Fast')+(split.checked?' · Left linear / right filtered':'')
+   const text=w+' × '+height+' · '+(single||crisped?filter.value:detailed?'Detail':filter.value==='Linear'?'Linear':filter.value==='GPU'?'Fast · WebGL fallback':'Fast')+(split.checked?' · Left linear / right filtered':'')
    if(timed)queryDisplay=text
    if(label.textContent!==text)label.textContent=text
   }catch(e){console.warn(e);fallback()}

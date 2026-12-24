@@ -33,16 +33,17 @@ function Share(){
   <p class="dim">Up to {total<1000?Math.round(total)+' kbps':(total/1000).toFixed(1)+' Mbps'} of upload for each person watching. Nothing is sent until someone watches.</p></Form></Modal>
 }
 // Original keeps the browser's own playback, which graphics driver upscalers such as RTX need.
-const looks=[['','Original'],['Clean','Cleaner · movies and compressed video'],['Detail','Sharper · text and games']]
+const looks=[['','Original'],['Crisp','Sharper · smooth enlarging, then careful sharpening']]
+const chosen=s=>{const l=s.look??pref.get('look','');return looks.some(([v])=>v===l)?l:l?'Crisp':''}
 function Picture(){
- const s=useStore(),look=s.look??pref.get('look','')
- return <Modal title="Picture options"><div class="stack"><fieldset class="statuses"><legend>Picture on this device</legend>{looks.map(([v,n])=><label key={v}><input type="radio" name="look" checked={look===v} onChange={()=>{pref.set('look',v);set({look:v})}}/>{n}</label>)}</fieldset><p class="dim">Cleaner and Sharper use a little of your graphics card, only while the picture is shown larger than it arrives. Keep Original if you use RTX video enhancement.</p>
+ const s=useStore(),look=chosen(s)
+ return <Modal title="Picture options"><div class="stack"><fieldset class="statuses"><legend>Picture on this device</legend>{looks.map(([v,n])=><label key={v}><input type="radio" name="look" checked={look===v} onChange={()=>{pref.set('look',v);set({look:v})}}/>{n}</label>)}</fieldset><p class="dim">Sharper uses a little of this device's graphics card, and only while the picture is enlarged, such as in full screen. Keep Original for graphics driver upscaling such as RTX.</p>
   <label class="field"><span>Delay</span><select value={pref.get('buffer',0)} onChange={e=>setBuffer(+e.currentTarget.value)}><option value={0}>Automatic</option><option value={40}>Short · for games</option><option value={250}>Smooth · for an uneven connection</option></select></label>
   <label class="check"><input type="checkbox" checked={helps()} onChange={e=>setHelps(e.currentTarget.checked)}/> Help pass streams on</label><p class="dim">When the person sharing wants to save upload, you send the stream on to up to 2 others. This uses your upload and some of your graphics card or processor.</p></div></Modal>
 }
 // When the stream comes from somewhere new, the old picture stays until the new one has a frame to show.
 function Watched({stream,muted,label,shown}){
- const box=useRef(),look=useStore().look??pref.get('look',''),[front,setFront]=useState(stream)
+ const box=useRef(),look=chosen(useStore()),[front,setFront]=useState(stream)
  useEffect(()=>{
   if(!look)return shown('')
   const v=box.current.querySelector('video:not(.waiting)'),c=document.createElement('canvas');c.hidden=true;c.setAttribute('aria-hidden','true');box.current.append(c)

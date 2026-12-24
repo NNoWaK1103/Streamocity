@@ -145,7 +145,15 @@ Voice, cameras and screens go directly between people, so the server carries onl
   AV1 took 6 to 10 ms of processor time per frame for each viewer in that scene, VP8 4 to 9 ms. In the fastest scene AV1 fell to 10 frames a second at 480p and 600 kbps, while VP9 kept all 24. That is why the app changes codec. **Movie HD** suits calm films. For fast action choose **Movie** or **Motion**.
 - Quality presets and sender limits are shared with OpenStream. **Game** and **Full HD** are new and have not been measured for quality.
 - When a viewer's connection or computer cannot keep up, only that viewer's picture gets smaller, and it grows back when things improve. `npm run adapt:chat 350` measured this once with a demanding moving scene over a 350 kbps link shared with voice: a fixed 480p picture managed 0.6 frames per second, and adapting gave 427×240 at 17. The browser's own scaling gave 318×180 at 17. At 200 kbps none of them were watchable.
-- Viewers can choose **Picture options** on a stream. **Cleaner** and **Sharper** are OpenStream's display filters, run on the viewer's graphics card when the picture is enlarged. They add no upload. They are sharpening filters, not AI, and cannot restore detail that was never sent. **Original** is the default and leaves room for driver upscalers such as RTX video enhancement.
+- Viewers can choose **Picture options** on a stream. **Sharper** enlarges the picture smoothly and then sharpens it, on the viewer's own graphics card and only while the picture is enlarged. It adds no upload. It is a filter, not AI, and cannot restore detail that was never sent. Scores for a 480p AV1 stream at 600 kbps enlarged 1.5 times, the same step as 720p on a Full HD screen (one run, made-up scenes, `LOOKS=Detail,Crisp npm run quality:chat -- AV1 480 600000`):
+
+  | Scene | Original | Earlier filter | **Sharper** |
+  |---|---|---|---|
+  | Film-like | 0.841 | 0.850 | 0.872 |
+  | Fast game | 0.581 | 0.584 | 0.604 |
+  | Text | 0.932 | 0.945 | 0.956 |
+
+  It took 1.7 ms per frame at 1920 × 1080 on a laptop's built-in Radeon 840M. **Original** leaves the picture to the browser, which RTX video enhancement needs. The two have not been compared.
 - **Save my upload** in the sharing window lets viewers who turned on **Help pass streams on** (in Picture options) forward the stream to up to two others each. Forwarded streams are compressed a second time, so they can look slightly worse and arrive a little later. If a helper leaves, their viewers go back to the source. A helper could technically alter what they forward, so the stream always says who is passing it on. With three viewers on the Movie preset, one local run measured 610 kbps of upload for the sharer instead of 1,806. The two passed-on viewers saw 33 ms more delay and 1.5 dB lower PSNR (`npm run pass:chat`). Both settings are off by default.
 - Open UDP port 3478 for calls between networks. Networks that block direct connections also need a TURN server.
 - People in a call can learn each other's IP addresses, as with any direct connection.

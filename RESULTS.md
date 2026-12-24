@@ -170,6 +170,19 @@ See codec-results.jsonl for individual samples. Treat these as functional compar
 
 A separate automated run simulated both browsers reporting VP9 as the only power-efficient format and verified actual VP9 media negotiation. Unit cases cover incompatible power reports, unavailable estimates, timeout fallback and preservation of alternate formats. Browser-reported power efficiency was simulated only in the dedicated policy test. Physical GPU offload and energy use remain unmeasured.
 
+## Crisp filter
+
+Crisp enlarges with a bicubic curve held within the four nearest pixels, then applies contrast-aware sharpening at the output size. node scale.test.js, peak signal-to-noise ratio in dB and the largest overshoot in brightness levels:
+
+| Scene | Linear | Detail | Crisp | Crisp overshoot |
+|---|---:|---:|---:|---:|
+| Moving type | 21.590 | 22.098 | 22.878 | 5 |
+| Diagonal lines | 21.942 | 22.559 | 23.193 | 5 |
+| Moving rings | 26.909 | 27.781 | 28.934 | 5 |
+| Smooth gradient | 54.083 | 54.036 | 51.384 | 1 |
+
+Median GPU time for 1280 × 720 to 1920 × 1080 on a Radeon 840M: Fast 0.66 ms, Detail 0.85 ms, Crisp 1.72 ms (20 or 21 samples each). Scores on compressed streams are in chat/README.md. The default filter is unchanged. FSR 1 itself and real films have not been compared.
+
 ## 0.5 · Upscaling quality and cost
 
 Run node scale.test.js after setup. Each scene has six grayscale reference frames at 720 × 405. Canvas downsampling reduces these to 320 × 180 for the same 2.25× vertical scale as 480p to 1080p. The test reads the WebGL result back and calculates peak signal-to-noise ratio in dB against the reference from the combined squared pixel errors across frames. Higher scores mean less error. No video compression was applied in this comparison.
