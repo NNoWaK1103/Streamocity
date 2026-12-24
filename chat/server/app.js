@@ -1,6 +1,7 @@
 import http from 'node:http'
-import {readFileSync,existsSync,readdirSync} from 'node:fs'
+import {readFileSync,existsSync,readdirSync,mkdtempSync,rmSync} from 'node:fs'
 import {join,extname} from 'node:path'
+import {tmpdir} from 'node:os'
 import {open} from './db.js'
 import {permissions} from './perms.js'
 import {auth as makeAuth} from './auth.js'
@@ -8,17 +9,23 @@ import {limiter} from './limits.js'
 import {gateway} from './gateway.js'
 import {build} from './api.js'
 import {voice} from './voice.js'
+import {files as attachments} from './files.js'
+import {search} from './search.js'
 import {social} from './social.js'
 import {Fail,need} from './errors.js'
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'}
 const COOKIE='openstream_session'
-export function createApp({database=':memory:',origin,open:openSignup=false,trustProxy=false,publicDir,voice:voiceOptions,log=console.error}={}){
+export function createApp({database=':memory:',origin,open:openSignup=false,trustProxy=false,publicDir,voice:voiceOptions,filesDir,maxFile,quota,log=console.error}={}){
  const db=open(database),perms=permissions(db),auth=makeAuth(db),limits=limiter()
  const allowed=origin?new URL(origin):undefined
  const ctx=build({db,perms,auth,limits,config:{open:openSignup}})
  const calls=voice(ctx,voiceOptions)
  ctx.gateway=gateway({db,perms,snapshot:ctx.snapshot,onMessage:calls.onMessage,onOffline:calls.onOffline,beforeSync:calls.sweep})
  social(ctx)
+ ctx.raw=[] // Handlers that stream their own request or response body.
+ const temporary=filesDir?undefined:mkdtempSync(join(tmpdir(),'openstream-chat-'))
+ const uploads=attachments(ctx,{dir:filesDir??temporary,maxFile,quota})
+ search(ctx)
  const files=new Map()
  if(publicDir&&existsSync(publicDir))for(const f of readdirSync(publicDir))if(types[extname(f)])files.set('/'+f,[types[extname(f)],readFileSync(join(publicDir,f))])
  // Without a configured origin only loopback names are served, which defeats DNS rebinding.
@@ -38,7 +45,6 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
   try{const v=JSON.parse(Buffer.concat(parts));need(v&&typeof v==='object'&&!Array.isArray(v),400,'Bad request');return v}
   catch(e){throw e instanceof Fail?e:new Fail(400,'Bad request')}
  }
- ctx.raw=[] // Handlers that stream their own request or response body.
  async function api(req,res,url){
   const session=auth.session(cookie(req)),change=!['GET','HEAD'].includes(req.method)
   if(change)need(goodOrigin(req),403,'Request came from another site')
@@ -61,7 +67,7 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
    need(file,404,'Not found')
    res.writeHead(200,{'Content-Type':file[0],'Cache-Control':'no-cache'}).end(req.method==='HEAD'?undefined:file[1])
   }catch(e){
-   if(!(e instanceof Fail))log(e)
+   if(!(e instanceof Fail)&&!e.quiet)log(e)
    if(res.headersSent)return res.destroy()
    // Drop the connection when a body was left unread.
    res.writeHead(e instanceof Fail?e.status:500,{'Content-Type':'application/json; charset=utf-8',...(req.complete?{}:{Connection:'close'})}).end(JSON.stringify({error:e instanceof Fail?e.message:'Something went wrong'}))
@@ -76,5 +82,5 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
  })
  return {server,ctx,db,
   listen:(port=0,host='127.0.0.1')=>new Promise((ok,no)=>{server.once('error',no);server.listen(port,host,()=>ok(server.address().port))}),
-  close:()=>new Promise(ok=>{ctx.gateway.close();limits.stop();server.close(()=>{db.close();ok()});server.closeAllConnections()})}
+  close:()=>new Promise(ok=>{ctx.gateway.close();limits.stop();uploads.close();server.close(()=>{db.close();if(temporary)rmSync(temporary,{recursive:true,force:true});ok()});server.closeAllConnections()})}
 }

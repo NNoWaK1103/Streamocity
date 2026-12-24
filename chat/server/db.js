@@ -28,6 +28,15 @@ create table bans(server_id integer not null references servers on delete cascad
 create table relations(user_id integer not null references users on delete cascade,other_id integer not null references users on delete cascade,kind text not null,primary key(user_id,other_id)) without rowid;
 create table audit(id integer primary key,server_id integer not null references servers on delete cascade,user_id integer not null references users,action text not null,detail text not null,time integer not null);
 create index audit_server on audit(server_id,id);
+`,`
+create table files(id text primary key,user_id integer not null references users on delete cascade,kind text not null,channel_id integer references channels on delete cascade,message_id integer references messages on delete cascade,name text not null,type text not null,size integer not null,width integer,height integer,position integer not null default 0,created integer not null);
+create index files_message on files(message_id);create index files_user on files(user_id);create index files_channel on files(channel_id);
+alter table users add column avatar text;alter table servers add column icon text;
+create virtual table messages_fts using fts5(content,content='messages',content_rowid='id',tokenize='unicode61 remove_diacritics 2');
+create trigger messages_fts_add after insert on messages begin insert into messages_fts(rowid,content) values(new.id,new.content);end;
+create trigger messages_fts_remove after delete on messages begin insert into messages_fts(messages_fts,rowid,content) values('delete',old.id,old.content);end;
+create trigger messages_fts_edit after update of content on messages begin insert into messages_fts(messages_fts,rowid,content) values('delete',old.id,old.content);insert into messages_fts(rowid,content) values(new.id,new.content);end;
+insert into messages_fts(messages_fts) values('rebuild');
 `]
 export function open(path){
  const db=new DatabaseSync(path)

@@ -5,6 +5,7 @@ import {Avatar,Field,Form,Modal,confirmModal,copy,nameOf} from './ui.jsx'
 import {parseInvite} from './auth.jsx'
 import {P,can,server} from './model.js'
 import {jumpTo} from './messages.jsx'
+import {PictureButton} from './files.jsx'
 import {when} from './format.jsx'
 const close=()=>set({modal:null})
 // A sync may arrive before or after the response, so wait for either order.
@@ -39,7 +40,7 @@ const ChannelOverview=({c})=><>
  <hr/><button type="button" class="danger" onClick={()=>confirmModal(`Delete ${c.name}?`,c.kind==='category'?'Channels inside it are kept.':'All of its messages are deleted. This cannot be undone.','Delete',()=>call('DELETE','/channels/'+c.id))}>Delete {c.kind==='category'?'category':'channel'}</button></>
 export const ChannelSettings=({c})=><Tabs title={(c.kind==='text'?'#':'')+c.name} c={c} tabs={[{name:'Overview',Body:ChannelOverview},...channelTabs.filter(t=>!t.when||t.when(c))]}/>
 const ServerOverview=({sid})=>{const s=server(sid);return <>
- {can(s,P.MANAGE_SERVER)&&<Form label="Save" submit={async f=>{await call('PATCH','/servers/'+sid,f);toast('Saved','good')}}><Field label="Server name" name="name" defaultValue={s.name} required maxlength="60"/></Form>}<hr/>
+ {can(s,P.MANAGE_SERVER)&&<Form label="Save" submit={async f=>{await call('PATCH','/servers/'+sid,f);toast('Saved','good')}}><Field label="Server name" name="name" defaultValue={s.name} required maxlength="60"/></Form>}{can(s,P.MANAGE_SERVER)&&<p class="gap"><PictureButton path={`/servers/${sid}/icon`} label="Change icon"/></p>}<hr/>
  {s.owner===state.me?<button type="button" class="danger" onClick={()=>confirmModal(`Delete ${s.name}?`,'Every channel and message is deleted for everyone. This cannot be undone.','Delete server',()=>call('DELETE','/servers/'+sid))}>Delete server</button>
  :<button type="button" class="danger" onClick={()=>confirmModal(`Leave ${s.name}?`,'You need a new invite to come back.','Leave',()=>call('DELETE',`/servers/${sid}/members/me`))}>Leave server</button>}</>}
 export function ServerSettings({sid}){
@@ -48,7 +49,7 @@ export function ServerSettings({sid}){
 }
 export function applyTheme(t=pref.get('theme','auto')){document.documentElement.dataset.theme=t}
 const Profile=()=>{const u=state.users.get(state.me),[color,setColor]=useState(u.color);return <>
- <Form label="Save" submit={async f=>{await call('PATCH','/me',{display:f.display,bio:f.bio,color});toast('Saved','good')}}><Field label="Display name" name="display" defaultValue={u.display} required maxlength="32"/><Field label="About you" name="bio" area defaultValue={u.bio} maxlength="300"/>
+ <div class="profile"><Avatar id={state.me} size="large"/><PictureButton path="/me/avatar" label="Change picture"/></div><Form label="Save" submit={async f=>{await call('PATCH','/me',{display:f.display,bio:f.bio,color});toast('Saved','good')}}><Field label="Display name" name="display" defaultValue={u.display} required maxlength="32"/><Field label="About you" name="bio" area defaultValue={u.bio} maxlength="300"/>
  <fieldset class="swatches"><legend>Avatar color</legend>{Array.from({length:8},(_,i)=><button type="button" key={i} class={'c'+i} aria-label={'Color '+(i+1)} aria-pressed={i===color} onClick={()=>setColor(i)}/>)}</fieldset></Form></>}
 const Account=()=><><p>Signed in as <b>@{state.users.get(state.me)?.username}</b></p><Form label="Change password" submit={async f=>{const r=await call('POST','/me/password',f);toast(r.signedOut?`Password changed. ${r.signedOut} other ${r.signedOut===1?'device was':'devices were'} signed out.`:'Password changed','good')}}><Field label="Current password" name="current" type="password" required autocomplete="current-password"/><Field label="New password" name="password" type="password" required minlength="10" autocomplete="new-password" hint="At least 10 characters. Other devices are signed out."/></Form><hr/><button type="button" class="danger" onClick={signOut}>Sign out</button></>
 const Look=()=>{const [t,setT]=useState(pref.get('theme','auto'));return <fieldset class="choice"><legend>Theme</legend>{[['auto','Match system'],['dark','Dark'],['light','Light']].map(([v,n])=><label key={v}><input type="radio" name="theme" checked={t===v} onChange={()=>{setT(v);pref.set('theme',v);applyTheme(v)}}/> {n}</label>)}</fieldset>}

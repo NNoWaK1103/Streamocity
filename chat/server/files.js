@@ -1,0 +1,106 @@
+import {createReadStream,createWriteStream,mkdirSync,statSync} from 'node:fs'
+import {rename,unlink} from 'node:fs/promises'
+import {randomBytes} from 'node:crypto'
+import {join} from 'node:path'
+import {pipeline} from 'node:stream/promises'
+import {need} from './errors.js'
+import {P} from './perms.js'
+// Trust the bytes, not the name or header. Anything else downloads as a plain file.
+export function sniff(b){
+ const at=(s,i=0)=>b.toString('latin1',i,i+s.length)===s
+ if(at('\x89PNG\r\n\x1a\n'))return 'image/png'
+ if(at('\xff\xd8\xff'))return 'image/jpeg'
+ if(at('GIF87a')||at('GIF89a'))return 'image/gif'
+ if(at('RIFF')&&at('WEBP',8))return 'image/webp'
+ if(at('RIFF')&&at('WAVE',8))return 'audio/wav'
+ if(at('ftyp',4))return at('M4A',8)?'audio/mp4':'video/mp4'
+ if(at('\x1a\x45\xdf\xa3'))return 'video/webm'
+ if(at('OggS'))return 'audio/ogg'
+ if(at('ID3')||b[0]===0xff&&(b[1]&0xe6)===0xe2)return 'audio/mpeg'
+ return 'application/octet-stream'
+}
+export function files(ctx,{dir,maxFile=25*1024*1024,quota=2*1024*1024*1024}){
+ const {db,perms,limits}=ctx,path=id=>join(dir,id),busy=new Map()
+ mkdirSync(dir,{recursive:true,mode:0o700})
+ const erase=ids=>{for(const {id} of ids)unlink(path(id)).catch(()=>{})}
+ async function receive(req,user,max){
+  const claimed=Number(req.headers['content-length'])
+  need(claimed>0,411,'The file is empty');need(claimed<=max,413,`Files can be at most ${Math.round(max/1048576)} MB`)
+  need((busy.get(user)??0)<4,429,'Wait for your other uploads to finish')
+  const used=db.get('select coalesce(sum(size),0) n from files where user_id=?',user).n
+  need(used+claimed<=quota,413,'You have used all of your upload space')
+  busy.set(user,(busy.get(user)??0)+1)
+  const id=randomBytes(18).toString('base64url'),part=path(id+'.part');let size=0,head=Buffer.alloc(0)
+  try{
+   await pipeline(req,async function*(source){for await(const c of source){size+=c.length;need(size<=max,413,'That file is too large');if(head.length<16)head=Buffer.concat([head,c.subarray(0,16)]);yield c}},createWriteStream(part,{mode:0o600}))
+   need(size===claimed,400,'The upload was interrupted')
+   await rename(part,path(id))
+   return {id,size,type:sniff(head)}
+  }catch(e){await unlink(part).catch(()=>{});throw e.code==='ERR_STREAM_PREMATURE_CLOSE'||e.code==='ECONNRESET'?Object.assign(e,{quiet:true}):e}
+  finally{const n=busy.get(user)-1;n?busy.set(user,n):busy.delete(user)}
+ }
+ const save=(f,user,kind,name,channel,w,h)=>db.run('insert into files(id,user_id,kind,channel_id,name,type,size,width,height,created) values(?,?,?,?,?,?,?,?,?,?)',f.id,user,kind,channel,name,f.type,f.size,w,h,Date.now())
+ const side=v=>{const n=Number(v);return Number.isInteger(n)&&n>0&&n<=20000?n:null}
+ const clean=v=>{let n='file';try{n=decodeURIComponent(v??'file')}catch{}return n.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069/\\]/g,'').trim().slice(-120)||'file'}
+ const reply=(res,status,body)=>res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}).end(JSON.stringify(body))
+ async function picture(req,user){const f=await receive(req,user,1024*1024);if(!['image/png','image/jpeg','image/webp','image/gif'].includes(f.type)){erase([f]);need(false,400,'Choose a PNG, JPEG, WebP or GIF picture')}return f}
+ ctx.raw.push(async(req,res,url,info)=>{
+  const p=url.pathname;let m
+  if(req.method==='POST'&&(m=/^\/api\/channels\/(\d{1,16})\/files$/.exec(p))){
+   need(info.user,401,'Sign in to continue');limits.take('upload:'+info.user,30,60)
+   const channel=+m[1];perms.needChannel(info.user,channel,P.VIEW|P.SEND|P.ATTACH)
+   const f=await receive(req,info.user,maxFile),name=clean(req.headers['x-file-name']),w=side(req.headers['x-width']),h=side(req.headers['x-height'])
+   save(f,info.user,'attachment',name,channel,w,h);reply(res,201,{file:{id:f.id,name,type:f.type,size:f.size,width:w,height:h}});return true
+  }
+  if(req.method==='PUT'&&p==='/api/me/avatar'){
+   need(info.user,401,'Sign in to continue');limits.take('avatar:'+info.user,10,600)
+   const f=await picture(req,info.user),old=db.all("select id from files where user_id=? and kind='avatar'",info.user)
+   db.tx(()=>{db.run("delete from files where user_id=? and kind='avatar'",info.user);save(f,info.user,'avatar','avatar',null,null,null);db.run('update users set avatar=? where id=?',f.id,info.user)});erase(old)
+   const now=ctx.getUser(info.user);ctx.gateway.toUsers([info.user,...ctx.gateway.peersOf(info.user)],'user',now);reply(res,200,{user:now});return true
+  }
+  if(req.method==='PUT'&&(m=/^\/api\/servers\/(\d{1,16})\/icon$/.exec(p))){
+   need(info.user,401,'Sign in to continue');const sid=+m[1];perms.needServer(info.user,sid,P.MANAGE_SERVER);limits.take('avatar:'+info.user,10,600)
+   const f=await picture(req,info.user),old=db.get('select icon id from servers where id=?',sid)
+   db.tx(()=>{if(old?.id)db.run('delete from files where id=?',old.id);save(f,info.user,'icon','icon',null,null,null);db.run('update servers set icon=? where id=?',f.id,sid)});if(old?.id)erase([old])
+   ctx.joined(sid);reply(res,200,{});return true
+  }
+  if(['GET','HEAD'].includes(req.method)&&(m=/^\/api\/files\/([\w-]{24})$/.exec(p))){
+   need(info.user,401,'Sign in to continue')
+   const f=db.get('select * from files where id=?',m[1])
+   need(f&&(f.kind!=='attachment'||(f.message_id?perms.channel(info.user,f.channel_id)&P.VIEW:f.user_id===info.user)),404,'File not found')
+   let size;try{size=statSync(path(f.id)).size}catch{need(false,404,'File not found')}
+   const inline=f.type!=='application/octet-stream'&&!url.searchParams.has('download')
+   const h={'Content-Type':f.type,'Cache-Control':'private, max-age=31536000, immutable','Accept-Ranges':'bytes','Content-Security-Policy':"default-src 'none'; sandbox",'Content-Disposition':`${inline?'inline':'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16))}`}
+   const r=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range??'');let from=0,to=size-1,status=200
+   if(r&&(r[1]||r[2])){
+    if(r[1]){from=+r[1];if(r[2])to=Math.min(to,+r[2])}else from=Math.max(0,size-r[2])
+    if(from>to||from>=size){res.writeHead(416,{'Content-Range':'bytes */'+size}).end();return true}
+    status=206;h['Content-Range']=`bytes ${from}-${to}/${size}`
+   }
+   res.writeHead(status,{...h,'Content-Length':to-from+1})
+   if(req.method==='HEAD')res.end();else await pipeline(createReadStream(path(f.id),{start:from,end:to}),res).catch(()=>{})
+   return true
+  }
+ })
+ // --- Attachments belong to one message in the channel they were uploaded to
+ ctx.beforePost.push((user,channel,body,bits)=>{
+  if(body.files===undefined)return
+  need(Array.isArray(body.files)&&body.files.length<=10&&body.files.every(f=>typeof f==='string'),400,'Attach at most 10 files')
+  body.files=[...new Set(body.files)]
+  if(!body.files.length)return
+  need(bits&P.ATTACH,403,'You cannot attach files here')
+  for(const f of body.files)need(db.get("select 1 from files where id=? and user_id=? and channel_id=? and message_id is null and kind='attachment'",f,user,channel),400,'An attachment is no longer available. Add it again.')
+ })
+ ctx.onPost.push((_,__,id,body)=>{(body.files??[]).forEach((f,i)=>db.run('update files set message_id=?,position=? where id=?',id,i,f))})
+ ctx.decorate.push(list=>{
+  const by=new Map(list.map(m=>[m.id,m]))
+  for(const f of db.all('select id,message_id,name,type,size,width,height from files where message_id in(select value from json_each(?)) order by position',JSON.stringify([...by.keys()]))){const {message_id,...rest}=f;(by.get(message_id).files??=[]).push(rest)}
+ })
+ const drop=(where,...a)=>{const old=db.all('select id from files where '+where,...a);db.run('delete from files where '+where,...a);erase(old)}
+ ctx.onMessageDelete.push(id=>drop('message_id=?',id))
+ ctx.onChannelDelete.push(id=>drop('channel_id=?',id))
+ ctx.onServerDelete.push(id=>{drop('channel_id in(select id from channels where server_id=?)',id);drop('id=(select icon from servers where id=?)',id)})
+ const tidy=()=>drop("kind='attachment' and message_id is null and created<?",Date.now()-86400000)
+ tidy();const timer=setInterval(tidy,3600000);timer.unref()
+ return {close:()=>clearInterval(timer)}
+}
