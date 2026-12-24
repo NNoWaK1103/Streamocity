@@ -1,6 +1,6 @@
 const {app,BrowserWindow,Menu,desktopCapturer,ipcMain,session,shell}=require('electron')
 const {readFileSync,writeFileSync,mkdirSync}=require('node:fs'),{join}=require('node:path'),{pathToFileURL}=require('node:url')
-const address=require('./address.cjs')
+const address=require('./address.cjs'),look=require('./sources.cjs')
 app.setAppUserModelId('app.openstream.chat')
 if(!app.requestSingleInstanceLock())app.quit()
 const page=n=>pathToFileURL(join(__dirname,n)).href
@@ -23,15 +23,8 @@ function guard(ses){
   done(pick?{video:pick.source,...(pick.audio&&process.platform==='win32'?{audio:'loopback'}:{})}:{})
  })
 }
-// The system sometimes reports nothing for a moment, so an empty answer is worth asking again.
-async function look(){
- for(let i=0;;i++){
-  const list=desktopCapturer.getSources({types:['screen','window'],thumbnailSize:{width:320,height:180}}),late=new Promise(r=>setTimeout(r,8000,[]))
-  const found=await Promise.race([list.catch(()=>[]),late])
-  if(found.length||i===4)return found
-  await new Promise(r=>setTimeout(r,300))
- }
-}
+// The same test the browser engine uses to decide whether the system shows its own picker.
+const system=process.platform==='linux'&&!!process.env.WAYLAND_DISPLAY&&(process.env.XDG_SESSION_TYPE??'').startsWith('wayland')
 async function choose(audio){
  // The window opens first, because listing every screen can take seconds on a slow computer.
  let sources=[]
@@ -39,7 +32,7 @@ async function choose(audio){
   const w=new BrowserWindow({parent:win,modal:true,width:760,height:560,title:'Choose what to share',backgroundColor:'#111a29',autoHideMenuBar:true,webPreferences:{preload:join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true}})
   let answer=null
   const mine=e=>e.sender===w.webContents&&e.senderFrame.url.startsWith(page('picker.html'))
-  ipcMain.handle('sources',async e=>{if(!mine(e))return null;sources=await look();return {audio:audio&&process.platform==='win32',list:sources.map(s=>({id:s.id,name:s.name,image:s.thumbnail.isEmpty()?'':s.thumbnail.toDataURL()}))}})
+  ipcMain.handle('sources',async e=>{if(!mine(e))return null;sources=await look(o=>desktopCapturer.getSources(o),{system});return {audio:audio&&process.platform==='win32',list:sources.map(s=>({id:s.id,name:s.name,image:s.thumbnail.isEmpty()?'':s.thumbnail.toDataURL()}))}})
   ipcMain.handle('pick',(e,id,sound)=>{if(!mine(e))return;const source=sources.find(s=>s.id===id);answer=source?{source,audio:!!sound}:null;w.close()})
   w.on('closed',()=>{ipcMain.removeHandler('sources');ipcMain.removeHandler('pick');ok(answer)})
   w.loadFile('picker.html')

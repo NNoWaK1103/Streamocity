@@ -17,6 +17,7 @@
     "files": [
       "main.cjs",
       "address.cjs",
+      "sources.cjs",
       "preload.cjs",
       "setup.html",
       "picker.html",
