@@ -55,6 +55,12 @@ export function voice(ctx,{ice=[],turn,limit=10}={}){
    toRoom(c.voice.channel,'party',{party:p,now:Date.now()})
   },
   'party:stop'(c){if(c.voice&&parties.delete(c.voice.channel))toRoom(c.voice.channel,'party',{party:null,now:Date.now()})},
+  // Only the name of a sound travels. Each person plays their own copy.
+  'sound:play'(c,d){
+   if(!c.voice||!Number.isSafeInteger(d.sound)||!(perms.channel(c.user,c.voice.channel)&P.CONNECT)||Date.now()-(c.sounded??0)<1000)return
+   const x=db.get('select s.name,s.file_id file from sounds s join channels c on c.server_id=s.server_id where s.id=? and c.id=?',d.sound,c.voice.channel);if(!x)return
+   c.sounded=Date.now();toRoom(c.voice.channel,'sound',{...x,user:c.user})
+  },
   'voice:state'(c,d){if(!c.voice)return;flags(c.voice,d,perms.channel(c.user,c.voice.channel));announce(c.voice.channel)},
   'voice:signal'(c,d){
    const to=c.voice&&rooms.get(c.voice.channel)?.get(d.to)

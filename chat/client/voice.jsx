@@ -16,6 +16,7 @@ function Controls({c}){
   {stream&&<IconButton icon="camera" aria-pressed={!!voice.camera} label={voice.camera?'Turn camera off':'Turn camera on'} onClick={()=>shareCamera().catch(()=>toast('Camera unavailable or blocked'))}/>}
   {stream&&canShare()&&<IconButton icon="screen" aria-pressed={!!voice.screen} label={voice.screen?'Stop sharing':'Share screen'} onClick={()=>voice.screen?stopStream('screen'):set({modal:Share})}/>}
   {stream&&<PartyButton/>}
+  {slots.controls.map((X,i)=><X key={i} c={c}/>)}
   <button type="button" class="danger" onClick={()=>leave()}>Leave</button></div>
 }
 function Share(){

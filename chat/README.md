@@ -69,6 +69,9 @@ The **⋯** button next to the message box creates a poll or records a voice mes
 ## Account security
 **Settings > Security** lists every signed-in device and can sign them out. **Two-step sign-in** asks for a code from an authenticator app as well as the password, and gives eight one-time recovery codes. If someone loses both, whoever runs the server can use `node chat/host.cjs reset-password NAME`, which also turns it off. App keys are stored in the server's database, so keep that file and its backups private.
 
+## Soundboard
+Server managers add short sounds under **Server settings > Sounds**. Anyone in one of the server's voice channels can play them, once a second. Each app plays its own copy, so sounds are not streamed. Everyone can set how loud they are, or turn them off.
+
 ## Webhooks
 **Channel settings > Webhooks** creates a private address that other programs can post to:
 

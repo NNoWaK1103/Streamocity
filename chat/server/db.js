@@ -61,6 +61,8 @@ create table totp(user_id integer primary key references users on delete cascade
 create table recovery(user_id integer not null references users on delete cascade,hash text not null,primary key(user_id,hash)) without rowid;
 `,`
 create table webhooks(user_id integer primary key references users,channel_id integer not null references channels on delete cascade,created_by integer not null references users,hash text not null,used integer not null);create index webhooks_channel on webhooks(channel_id);
+`,`
+create table sounds(id integer primary key,server_id integer not null references servers on delete cascade,name text not null,file_id text not null);create index sounds_server on sounds(server_id);
 `]
 export function open(path){
  const db=new DatabaseSync(path)
