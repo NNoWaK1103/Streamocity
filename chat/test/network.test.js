@@ -25,7 +25,9 @@ test('a message written while offline is sent once, after reconnecting',{timeout
 test('a connection that silently died is noticed and replaced',{timeout:70000},async()=>{
  const s=await start({publicDir:'chat/public',beat:1200}),wire=await cable(+new URL(s.base).port),browser=await chromium.launch()
  try{
-  const w=await s.world(),ann=await s.user('ann',w.code),p=await open(s,wire,w.owner,browser);wire.freeze();await ann.call('POST',`/channels/${w.general}/messages`,{content:'are you there?'});await p.getByText('are you there?').waitFor({timeout:30000})
+  const w=await s.world(),ann=await s.user('ann',w.code),p=await open(s,wire,w.owner,browser)
+  // Leave the browser with as many spare connections as it allows, all about to die.
+  await p.evaluate(()=>Promise.all(Array.from({length:6},(_,i)=>fetch('/api/setup?n='+i).then(r=>r.text()))));wire.freeze();const cut=Date.now();await ann.call('POST',`/channels/${w.general}/messages`,{content:'are you there?'});await p.getByText('are you there?').waitFor({timeout:30000});if(process.env.TIMES)console.log('noticed and replaced after',Date.now()-cut,'ms')
  }finally{await browser.close();wire.close();await s.stop()}
 })
 test('a message whose confirmation was lost is not posted twice',{timeout:70000},async()=>{
