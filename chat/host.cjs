@@ -4845,7 +4845,7 @@ function sniff(b) {
   if (at("ID3") || b[0] === 255 && (b[1] & 230) === 226) return "audio/mpeg";
   return "application/octet-stream";
 }
-function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 * 1024 }) {
+function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 * 1024, idle = 3e4 }) {
   const { db, perms, limits } = ctx, path = (id) => (0, import_node_path.join)(dir, id), busy = /* @__PURE__ */ new Map();
   (0, import_node_fs.mkdirSync)(dir, { recursive: true, mode: 448 });
   const erase = (ids) => {
@@ -4861,11 +4861,18 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
     const used = db.get("select coalesce(sum(size),0) n from files where user_id=?", user).n;
     need(used + claimed <= quota, 413, "You have used all of your upload space");
     busy.set(user, (busy.get(user) ?? 0) + 1);
+    let moved = true;
+    req.upload = true;
+    const watch = setInterval(() => {
+      if (!moved) req.destroy();
+      moved = false;
+    }, idle);
     const id = (0, import_node_crypto4.randomBytes)(18).toString("base64url"), part = path(id + ".part");
     let size = 0, head = Buffer.alloc(0);
     try {
       await (0, import_promises2.pipeline)(req, async function* (source) {
         for await (const c of source) {
+          moved = true;
           size += c.length;
           need(size <= max, 413, "That file is too large");
           if (head.length < 16) head = Buffer.concat([head, c.subarray(0, 16)]);
@@ -4880,6 +4887,7 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
       });
       throw e.code === "ERR_STREAM_PREMATURE_CLOSE" || e.code === "ECONNRESET" ? Object.assign(e, { quiet: true }) : e;
     } finally {
+      clearInterval(watch);
       const n = busy.get(user) - 1;
       n ? busy.set(user, n) : busy.delete(user);
     }
@@ -5987,7 +5995,7 @@ function social(ctx) {
 // chat/server/app.js
 var types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
 var COOKIE = "openstream_session";
-function createApp({ database = ":memory:", origin, open: openSignup = false, trustProxy = false, publicDir, voice: voiceOptions, push: pushOptions, filesDir, maxFile, quota, log = console.error } = {}) {
+function createApp({ patience = { request: 6e4, upload: 3e4 }, database = ":memory:", origin, open: openSignup = false, trustProxy = false, publicDir, voice: voiceOptions, push: pushOptions, filesDir, maxFile, quota, log = console.error } = {}) {
   const db = open(database), perms = permissions(db), auth2 = auth(db), limits = limiter();
   const allowed = origin ? new URL(origin) : void 0;
   const ctx = build({ db, perms, auth: auth2, limits, config: { open: openSignup } });
@@ -5996,7 +6004,7 @@ function createApp({ database = ":memory:", origin, open: openSignup = false, tr
   social(ctx);
   ctx.raw = [];
   const temporary = filesDir ? void 0 : (0, import_node_fs2.mkdtempSync)((0, import_node_path2.join)((0, import_node_os.tmpdir)(), "openstream-chat-"));
-  const uploads = files(ctx, { dir: filesDir ?? temporary, maxFile, quota });
+  const uploads = files(ctx, { dir: filesDir ?? temporary, maxFile, quota, idle: patience.upload });
   search(ctx);
   threads(ctx);
   polls(ctx);
@@ -6060,6 +6068,10 @@ function createApp({ database = ":memory:", origin, open: openSignup = false, tr
   }
   const server = import_node_http.default.createServer(async (req, res) => {
     for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
+    const late = setTimeout(() => {
+      if (!req.complete && !req.upload) req.destroy();
+    }, patience.request);
+    res.once("close", () => clearTimeout(late));
     try {
       need(goodHost(req), 421, "Unknown host");
       const url = new URL(req.url, "http://localhost");
@@ -6073,12 +6085,13 @@ function createApp({ database = ":memory:", origin, open: openSignup = false, tr
       const small = file[2] && /\bbr\b/.test(req.headers["accept-encoding"] ?? "");
       res.writeHead(200, { ...h, ...small ? { "Content-Encoding": "br" } : {} }).end(req.method === "HEAD" ? void 0 : small ? file[2] : file[1]);
     } catch (e) {
-      if (!(e instanceof Fail) && !e.quiet) log(e);
+      if (!(e instanceof Fail) && !e.quiet && !["ERR_STREAM_PREMATURE_CLOSE", "ECONNRESET"].includes(e.code)) log(e);
       if (res.headersSent) return res.destroy();
       res.writeHead(e instanceof Fail ? e.status : 500, { "Content-Type": "application/json; charset=utf-8", ...req.complete ? {} : { Connection: "close" } }).end(JSON.stringify({ error: e instanceof Fail ? e.message : "Something went wrong" }));
     }
   });
-  server.requestTimeout = 12e4;
+  server.requestTimeout = 0;
+  server.headersTimeout = 3e4;
   server.on("upgrade", (req, socket, head) => {
     socket.on("error", () => socket.destroy());
     const session = req.url === "/gateway" && goodHost(req) && goodOrigin(req) ? auth2.session(cookie(req)) : void 0;

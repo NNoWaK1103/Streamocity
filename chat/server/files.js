@@ -19,7 +19,7 @@ export function sniff(b){
  if(at('ID3')||b[0]===0xff&&(b[1]&0xe6)===0xe2)return 'audio/mpeg'
  return 'application/octet-stream'
 }
-export function files(ctx,{dir,maxFile=25*1024*1024,quota=2*1024*1024*1024}){
+export function files(ctx,{dir,maxFile=25*1024*1024,quota=2*1024*1024*1024,idle=30000}){
  const {db,perms,limits}=ctx,path=id=>join(dir,id),busy=new Map()
  mkdirSync(dir,{recursive:true,mode:0o700})
  const erase=ids=>{for(const {id} of ids)unlink(path(id)).catch(()=>{})}
@@ -31,14 +31,16 @@ export function files(ctx,{dir,maxFile=25*1024*1024,quota=2*1024*1024*1024}){
   const used=db.get('select coalesce(sum(size),0) n from files where user_id=?',user).n
   need(used+claimed<=quota,413,'You have used all of your upload space')
   busy.set(user,(busy.get(user)??0)+1)
+  // A slow connection may take as long as it needs, but one that stops sending gives its place back.
+  let moved=true;req.upload=true;const watch=setInterval(()=>{if(!moved)req.destroy();moved=false},idle)
   const id=randomBytes(18).toString('base64url'),part=path(id+'.part');let size=0,head=Buffer.alloc(0)
   try{
-   await pipeline(req,async function*(source){for await(const c of source){size+=c.length;need(size<=max,413,'That file is too large');if(head.length<16)head=Buffer.concat([head,c.subarray(0,16)]);yield c}},createWriteStream(part,{mode:0o600}))
+   await pipeline(req,async function*(source){for await(const c of source){moved=true;size+=c.length;need(size<=max,413,'That file is too large');if(head.length<16)head=Buffer.concat([head,c.subarray(0,16)]);yield c}},createWriteStream(part,{mode:0o600}))
    need(size===claimed,400,'The upload was interrupted')
    await rename(part,path(id))
    return {id,size,type:sniff(head)}
   }catch(e){await unlink(part).catch(()=>{});throw e.code==='ERR_STREAM_PREMATURE_CLOSE'||e.code==='ECONNRESET'?Object.assign(e,{quiet:true}):e}
-  finally{const n=busy.get(user)-1;n?busy.set(user,n):busy.delete(user)}
+  finally{clearInterval(watch);const n=busy.get(user)-1;n?busy.set(user,n):busy.delete(user)}
  }
  const save=(f,user,kind,name,channel,w,h)=>db.run('insert into files(id,user_id,kind,channel_id,name,type,size,width,height,created) values(?,?,?,?,?,?,?,?,?,?)',f.id,user,kind,channel,name,f.type,f.size,w,h,Date.now())
  const side=v=>{const n=Number(v);return Number.isInteger(n)&&n>0&&n<=20000?n:null}

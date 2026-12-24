@@ -24,7 +24,7 @@ import {social} from './social.js'
 import {Fail,need} from './errors.js'
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'}
 const COOKIE='openstream_session'
-export function createApp({database=':memory:',origin,open:openSignup=false,trustProxy=false,publicDir,voice:voiceOptions,push:pushOptions,filesDir,maxFile,quota,log=console.error}={}){
+export function createApp({patience={request:60000,upload:30000},database=':memory:',origin,open:openSignup=false,trustProxy=false,publicDir,voice:voiceOptions,push:pushOptions,filesDir,maxFile,quota,log=console.error}={}){
  const db=open(database),perms=permissions(db),auth=makeAuth(db),limits=limiter()
  const allowed=origin?new URL(origin):undefined
  const ctx=build({db,perms,auth,limits,config:{open:openSignup}})
@@ -33,7 +33,7 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
  social(ctx)
  ctx.raw=[] // Handlers that stream their own request or response body.
  const temporary=filesDir?undefined:mkdtempSync(join(tmpdir(),'openstream-chat-'))
- const uploads=attachments(ctx,{dir:filesDir??temporary,maxFile,quota})
+ const uploads=attachments(ctx,{dir:filesDir??temporary,maxFile,quota,idle:patience.upload})
  search(ctx)
  threads(ctx)
  polls(ctx)
@@ -78,6 +78,8 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
  }
  const server=http.createServer(async(req,res)=>{
   for(const [k,v] of Object.entries(headers))res.setHeader(k,v)
+  // An accepted upload sets req.upload and has its own rule in files.js.
+  const late=setTimeout(()=>{if(!req.complete&&!req.upload)req.destroy()},patience.request);res.once('close',()=>clearTimeout(late))
   try{
    need(goodHost(req),421,'Unknown host')
    const url=new URL(req.url,'http://localhost')
@@ -92,13 +94,14 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
    const small=file[2]&&/\bbr\b/.test(req.headers['accept-encoding']??'')
    res.writeHead(200,{...h,...(small?{'Content-Encoding':'br'}:{})}).end(req.method==='HEAD'?undefined:small?file[2]:file[1])
   }catch(e){
-   if(!(e instanceof Fail)&&!e.quiet)log(e)
+   if(!(e instanceof Fail)&&!e.quiet&&!['ERR_STREAM_PREMATURE_CLOSE','ECONNRESET'].includes(e.code))log(e)
    if(res.headersSent)return res.destroy()
    // Drop the connection when a body was left unread.
    res.writeHead(e instanceof Fail?e.status:500,{'Content-Type':'application/json; charset=utf-8',...(req.complete?{}:{Connection:'close'})}).end(JSON.stringify({error:e instanceof Fail?e.message:'Something went wrong'}))
   }
  })
- server.requestTimeout=120000
+ // Node would limit the whole request, which cuts off big files on slow connections. Each request is timed above instead.
+ server.requestTimeout=0;server.headersTimeout=30000
  server.on('upgrade',(req,socket,head)=>{
   socket.on('error',()=>socket.destroy())
   const session=req.url==='/gateway'&&goodHost(req)&&goodOrigin(req)?auth.session(cookie(req)):undefined
