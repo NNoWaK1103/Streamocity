@@ -85,10 +85,13 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          # The tools and the emulator otherwise disagree about where devices are stored.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
           yes | sdkmanager --install emulator platform-tools 'system-images;android-35;google_apis;x86_64' >/dev/null
           echo no | avdmanager create avd -n test -k 'system-images;android-35;google_apis;x86_64' --device pixel_6
-          emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >/dev/null 2>&1 &
-          timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          emulator -list-avds
+          emulator -avd test -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > android-emulator.txt 2>&1 &
+          timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 android-emulator.txt; exit 1; }
           adb shell settings put global window_animation_scale 0
           chat/android/smoke.sh
       - if: always()
@@ -96,5 +99,6 @@ jobs:
         with:
           name: android-check
           path: |
+            android-emulator.txt
             android-log.txt
             android-screen.png
