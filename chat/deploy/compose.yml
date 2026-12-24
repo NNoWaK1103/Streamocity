@@ -49,7 +49,6 @@ services:
       - --min-port=49160
       - --max-port=49200
       - --no-tls
-      - --no-dtls
       - --no-multicast-peers
       - --user-quota=12
       - --denied-peer-ip=0.0.0.0-0.255.255.255
