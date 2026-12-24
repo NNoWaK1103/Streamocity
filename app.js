@@ -327,7 +327,7 @@ function rateOf(now,old,ms){
 const browserFamily=/Firefox/.test(navigator.userAgent)?'Firefox':/Edg\//.test(navigator.userAgent)?'Edge':/Chrom/.test(navigator.userAgent)?'Chromium':'other'
 function saveSession(){
  const runtime={browserFamily,secureContext:isSecureContext,webGPU:!!navigator.gpu,
-  presentationCallbacks:!!v.requestVideoFrameCallback}
+  presentationCallbacks:!!v.requestVideoFrameCallback,acceleration}
  const source=host?(demoSource?'test pattern':'screen'):'remote'
  const settings=host?{preset:$('rate').selectedOptions[0].textContent,targetFps:fpsLimit,videoBudget:videoBudget(),codec:$('codec').value}:undefined
 
@@ -339,6 +339,26 @@ function saveSession(){
  setTimeout(()=>URL.revokeObjectURL(a.href),10000)
 }
 $('saveStats').onclick=saveSession
+// Physical size of the picture on screen. Driver upscaling needs enlargement,
+// so this is recorded separately from the received video dimensions.
+function shownSize(){
+ const box=$('stage'),w=v.videoWidth,h=v.videoHeight
+ if(!w||!h)return {}
+ const scale=Math.min(box.clientWidth/w,box.clientHeight/h)*devicePixelRatio
+ return {shownWidth:Math.round(w*scale),shownHeight:Math.round(h*scale),fullscreen:!!document.fullscreenElement}
+}
+// Browser estimates for 720p24. They suggest hardware use but do not prove it.
+const acceleration={}
+async function probeAcceleration(){
+ const api=navigator.mediaCapabilities
+ if(!api?.encodingInfo)return
+ for(const codec of ['VP8','H264','VP9','AV1','H265']){
+  const query={type:'webrtc',video:{contentType:'video/'+codec,width:1280,height:720,framerate:24,bitrate:600000}}
+  const rate=async method=>{try{const r=await api[method](query);return !r.supported?'unsupported':r.powerEfficient?'efficient':'standard'}catch{return 'unknown'}}
+  acceleration[codec]={encode:await rate('encodingInfo'),decode:await rate('decodingInfo')}
+ }
+}
+probeAcceleration().catch(()=>{})
 async function sample(){
  let rate=0,fps=0,rtt=0,drops=0,seen=false,next=new Map()
  if(syncing)return
@@ -383,7 +403,7 @@ async function sample(){
     const measured=rateOf(entry.frames,old?.frames,s.timestamp-old?.time)
     const stageFps=host?{encodedFps:measured,limitation:s.qualityLimitationReason}:{decodedFps:measured,packetsLost:s.packetsLost,freezes:s.freezeCount}
     video.push({...stageFps,codec,width:s.frameWidth,height:s.frameHeight,fps:s.framesPerSecond,
-      frameMs:cost==null?undefined:+cost.toFixed(3),bufferMs:buffer,dropped:s.framesDropped,powerEfficient:efficient})
+      frameMs:cost==null?undefined:+cost.toFixed(3),bufferMs:buffer,dropped:s.framesDropped,powerEfficient:efficient,implementation:s.encoderImplementation||s.decoderImplementation})
     const impl=s.encoderImplementation||s.decoderImplementation
     const extra=[impl,pc.scaling,host&&s.frameWidth?s.frameWidth+'×'+s.frameHeight+' sent':null,s.qualityLimitationReason&&s.qualityLimitationReason!=='none'?'limited by '+s.qualityLimitationReason:null,buffer===null?null:'buffer '+buffer+' ms'].filter(Boolean)
     details.push((codec||'Video')+' · '+(host?'Encode':'Decode')+' '+(cost===undefined?'—':cost.toFixed(2)+' ms/frame')+hint+(extra.length?' · '+extra.join(' · '):''))
@@ -417,7 +437,7 @@ async function sample(){
   const counters={drawFps,captureFps,presentedFps,hidden:document.hidden,gpuMs,webgpuFailure:renderMetrics.webgpuFailure,gpuTimer:renderMetrics.timer}
   historySamples.push({ms,path:path||undefined,...counters,videoKbps:Math.round(videoKbps),audioKbps:Math.round(audioKbps),
    maxRttMs:rtt?Math.round(rtt):undefined,video,mode:$('mode').value,requestedFilter:$('filter').value,
-   display:$('render').textContent})
+   display:$('render').textContent,...shownSize()})
   $('saveStats').disabled=false
   $('logState').textContent='Recording locally · '+Math.round((ms-historySamples[0].ms)/1000)+' s · Save before closing'
  }

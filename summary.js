@@ -21,6 +21,7 @@ export function summarize(log){
  const video=single?visible.map(r=>r.video[0]).filter(Boolean):[]
  const counters=single?rows.map(r=>r.video[0]).filter(Boolean):[]
  const last=video.findLast(v=>Number.isFinite(v.width)&&Number.isFinite(v.height))
+ const latest=video.at(-1),shown=visible.findLast(r=>Number.isFinite(r.shownWidth)&&Number.isFinite(r.shownHeight))
  const rate=key=>median(video.map(v=>v[key]))
  const values=key=>median(visible.map(r=>r[key]))
  const hidden=rows.filter(r=>r.hidden).length
@@ -32,6 +33,10 @@ export function summarize(log){
   'Samples':rows.length,
   'Hidden samples':rows.some(r=>typeof r.hidden==='boolean')?hidden:missing,
   'Last video size':!single?'Multiple streams':last?last.width+' × '+last.height:missing,
+  'Shown size':shown?shown.shownWidth+' × '+shown.shownHeight+(shown.fullscreen?' · full screen':''):missing,
+  'Codec':single&&latest?.codec||missing,
+  'Encoder / decoder':single&&latest?.implementation||missing,
+  'Codec ms per frame':rate('frameMs'),
   'Capture fps':values('captureFps'),'Encode fps':rate('encodedFps'),
   'RTC fps':rate('fps'),'Decode fps':rate('decodedFps'),
   'Preview / present fps':values('presentedFps'),
