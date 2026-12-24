@@ -3,7 +3,7 @@
 import {changed,hooks,pref,state,toast} from './store.js'
 import {send} from './api.js'
 import {voice,member,network,signal} from './voice.js'
-import {piece,pace} from './pieces.js'
+import {piece,order,enough,pace} from './pieces.js'
 const CHUNK=65536,MB=1<<20,WINDOW=32*MB
 const kind=name=>/\.webm$/i.test(name)?'video/webm':/\.mkv$/i.test(name)?'video/x-matroska':'video/mp4'
 export const film={get:null,asks:[],sends:[],mine:null,ready:null}
@@ -34,7 +34,9 @@ const films=async()=>(await navigator.storage.getDirectory()).getDirectoryHandle
 const home=print=>state.me+'-'+print
 async function stored(print,size){
  const dir=await (await films()).getDirectoryHandle(home(print),{create:true}),files=[],step=piece(size)
- for(let n=0;n*step<size;n++){const f=await dir.getFileHandle(String(n)).then(h=>h.getFile(),()=>null);if(f?.size!==Math.min(step,size-n*step))break;files.push(f)}
+ for(const n of order(size).pieces){const f=await dir.getFileHandle(String(n)).then(h=>h.getFile(),()=>null);if(f?.size!==Math.min(step,size-n*step))break;files.push(f)}
+ // Back into the order of the file.
+ if(files.length*step>=size)files.push(...files.splice(0,Math.min(2,files.length)))
  return {dir,files,bytes:files.reduce((a,f)=>a+f.size,0)}
 }
 async function clear(except){const all=await films();for await(const name of all.keys())if(name!==except)await all.removeEntry(name,{recursive:true}).catch(()=>{})}
@@ -68,24 +70,24 @@ export async function ask(){
  const room=await navigator.storage.estimate().catch(()=>null);if(room&&room.quota-room.usage<p.size*1.05)return toast('There is not enough free space on this device')
  stopGet();film.get={sid:crypto.randomUUID(),party:p.id,peer:from.peer,name:p.name,size:p.size,phase:'asking',done:0,tries:0,pending:[]};signal(from.peer,{kind:'file',sid:film.get.sid,ask:true,party:p.id});changed()
 }
-export function stopGet(){const g=film.get;if(!g)return;film.get=null;clearTimeout(g.again);g.pc?.close();signal(g.peer,{kind:'file',sid:g.sid,stop:true});changed()}
+export function stopGet(){const g=film.get;if(!g)return;film.get=null;clearTimeout(g.again);g.pc?.close();signal(g.peer,{kind:'file',sid:g.sid,stop:true});film.gone?.();changed()}
 function lost(g){
  if(film.get!==g||g.phase==='saving')return
  g.pc?.close();g.pc=null;g.phase='waiting';g.speed=0;changed();clearTimeout(g.again)
  // The same person is asked again, under whatever name the new connection has.
- g.again=setTimeout(()=>{const h=holder();if(film.get!==g||voice.party?.id!==g.party)return;if(++g.tries>40){film.get=null;toast('The film did not arrive. Ask again to continue where it stopped.');return changed()}if(!h)return lost(g);g.peer=h.peer;g.sid=crypto.randomUUID();g.pending=[];signal(h.peer,{kind:'file',sid:g.sid,ask:true,party:g.party});lost(g)},3000)
+ g.again=setTimeout(()=>{const h=holder();if(film.get!==g||voice.party?.id!==g.party)return;if(++g.tries>40){film.get=null;film.gone?.();toast('The film did not arrive. Ask again to continue where it stopped.');return changed()}if(!h)return lost(g);g.peer=h.peer;g.sid=crypto.randomUUID();g.pending=[];signal(h.peer,{kind:'file',sid:g.sid,ask:true,party:g.party});lost(g)},3000)
 }
 const UNSURE='What arrived is not the film that was announced, so it was discarded'
 async function receive(g,d){
  clearTimeout(g.again)
  if(typeof d.print!=='string'||d.print!==voice.party?.print||!d.print.endsWith('-'+g.size)){toast(UNSURE);return stopGet()}
- await clear(home(d.print)).catch(()=>{});const s=await stored(d.print,g.size),pc=g.pc=new RTCPeerConnection({iceServers:network()}),step=piece(g.size);let at=s.bytes,list=null,buffer=null,filled=0,chain=Promise.resolve(),told=at,data,seen=at,then=performance.now()
+ await clear(home(d.print)).catch(()=>{});const s=await stored(d.print,g.size),pc=g.pc=new RTCPeerConnection({iceServers:network()}),step=piece(g.size),{place}=order(g.size);let at=s.bytes,list=null,buffer=null,filled=0,chain=Promise.resolve(),told=at,data,seen=at,then=performance.now()
  note(g,d.print)
  const live=()=>film.get===g&&g.pc===pc,broken=e=>{if(live()){if(e?.unsure){toast(UNSURE);stopGet()}else if(e?.name==='QuotaExceededError'){toast('There is not enough free space on this device');stopGet()}else lost(g)}}
  const save=async bytes=>{
   // Never more than was announced.
   if(!live()||!list||at+bytes.length>g.size)return
-  const real=at,n=Math.floor(real/step);buffer??=new Uint8Array(Math.min(step,g.size-n*step))
+  const real=place(at),n=Math.floor(real/step);buffer??=new Uint8Array(Math.min(step,g.size-n*step))
   if(filled+bytes.length>buffer.length)throw {unsure:true}
   buffer.set(bytes,filled);filled+=bytes.length;at+=bytes.length;g.done=at
   if(filled===buffer.length){
@@ -93,7 +95,7 @@ async function receive(g,d){
    const full=buffer;buffer=null;filled=0;if(await sha(full)!==list[n])throw {unsure:true}
    const w=await (await s.dir.getFileHandle(String(n),{create:true})).createWritable();await w.write(full);await w.close();if(!live())return
   }
-  if(at-told>=4*CHUNK||at===g.size){told=at;if(data.readyState==='open')data.send(String(at));const t=performance.now();if(t-then>900){g.speed=(at-seen)*1000/(t-then);seen=at;then=t;changed()}}
+  if(at-told>=4*CHUNK||at===g.size){told=at;if(data.readyState==='open')data.send(String(at));const t=performance.now();if(t-then>900){const now=(at-seen)*1000/(t-then);g.speed=g.speed?g.speed*.7+now*.3:now;seen=at;then=t;changed()}if(g.speed)early(g,d.print)}
   if(at===g.size){g.phase='saving';const all=await stored(d.print,g.size);film.get=null;pc.close();note(g,d.print);if(all.bytes===g.size)film.ready?.(whole(all.files,g.name));changed()}
  }
  pc.ondatachannel=e=>{
@@ -106,6 +108,14 @@ async function receive(g,d){
  g.phase='getting';g.done=at;g.tries=0;changed()
  await pc.setRemoteDescription(d.description);for(const c of g.pending.splice(0))await pc.addIceCandidate(c).catch(()=>{})
  await pc.setLocalDescription(await pc.createAnswer());signal(g.peer,{kind:'file',sid:g.sid,description:pc.localDescription,from:at})
+}
+async function early(g,print){
+ const from=film.from?.();if(g.early||g.trying||from===undefined||!('serviceWorker' in navigator)||!enough(g.size,voice.party.duration,g.done,g.speed,from))return
+ g.trying=true
+ // Without the worker, or when it does not start, the film simply opens once it is complete.
+ try{await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;for(let i=0;i<20&&!navigator.serviceWorker.controller;i++)await wait(100)}catch{return}
+ if(film.get!==g||!navigator.serviceWorker.controller)return
+ g.early=true;film.start?.({url:`/film/${home(print)}?type=${encodeURIComponent(kind(g.name))}`,name:g.name,size:g.size});signal(g.peer,{kind:'file',sid:g.sid,ready:true});changed()
 }
 // --- Being asked and sending
 export function answer(a,yes){film.asks=film.asks.filter(x=>x!==a);if(yes){allowed.add(a.party+':'+a.user);serve(a)}else signal(a.peer,{kind:'file',sid:a.sid,no:true});changed()}
@@ -126,9 +136,10 @@ async function serve({peer,user,sid,party}){
  await pc.setLocalDescription(await pc.createOffer());signal(peer,{kind:'file',sid,sender:true,print:id.print,description:pc.localDescription})
 }
 async function pump(t,data,f){
+ const {tail,place}=order(f.size)
  let at=t.from,due=performance.now()
  while(at<f.size&&!t.over){
-  const block=new Uint8Array(await f.slice(at,at+MB).arrayBuffer())
+  const real=place(at),block=new Uint8Array(await f.slice(real,Math.min(real+MB,at<tail?f.size:f.size-tail)).arrayBuffer())
   for(let o=0;o<block.length&&!t.over;){
    const now=performance.now(),early=due-now
    if(early>4){t.busy=true;await wait(Math.min(early,40));continue}
@@ -152,7 +163,7 @@ hooks.film=async(from,d)=>{
  }
  if(d.sender||d.no){
   const g=film.get;if(!g||g.sid!==d.sid||g.peer!==from)return
-  if(d.no){film.get=null;clearTimeout(g.again);g.pc?.close();toast('They did not send the film. You can still choose your own copy.');return changed()}
+  if(d.no){film.get=null;film.gone?.();clearTimeout(g.again);g.pc?.close();toast('They did not send the film. You can still choose your own copy.');return changed()}
   if(d.checking){clearTimeout(g.again);g.phase='checking';return changed()}
   if(d.candidate)return g.pc?.remoteDescription?g.pc.addIceCandidate(d.candidate).catch(()=>{}):g.pending.push(d.candidate)
   if(d.description?.type==='offer'&&!g.pc)return receive(g,d).catch(()=>lost(g))
@@ -160,6 +171,7 @@ hooks.film=async(from,d)=>{
  }
  if(d.stop){film.asks=film.asks.filter(a=>a.sid!==d.sid);const t=film.sends.find(t=>t.sid===d.sid&&t.peer===from);if(t)stopSend(t,false);return changed()}
  const t=film.sends.find(t=>t.sid===d.sid&&t.peer===from);if(!t)return
+ if(d.ready){t.ready=true;return changed()}
  if(!t.pc)return
  if(d.candidate)return t.pc.remoteDescription?t.pc.addIceCandidate(d.candidate).catch(()=>{}):t.pending.push(d.candidate)
  if(d.description?.type==='answer'&&t.pc.signalingState==='have-local-offer'){

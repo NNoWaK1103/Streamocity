@@ -120,7 +120,7 @@ Messages written while offline are kept until the page is closed, and go out onc
 ## Watch together
 In a call, choose **Watch a file together** and pick a video. Everyone else picks their own copy. Play, pause and seek are shared, small drift is corrected by a slight speed change, and no video is sent. Files must be in a format the browser can play. The file name, length and size are shared with the call. The file itself stays on each computer.
 
-If only one person has the film, others can press **Get it from** them. The person who has it must agree first. The original file then goes straight from their computer, never through the server, so watching starts when it has arrived. A lost connection continues where it stopped, for as long as the film session is open. The copy belongs to the account that asked for it. It is removed after 3 days, when that account signs out, or at once with **Remove it now**. If the app is closed when the 3 days end, the copy goes the next time it opens. Every piece is checked against the original before it is saved, so the sender's computer first reads the whole file once, which took about 8 seconds for 2.5 GB on a laptop. Send only films you are allowed to share.
+If only one person has the film, others can press **Get it from** them. The person who has it must agree first. The original file then goes straight from their computer, never through the server, so its quality does not change. The film opens by itself as soon as it arrives faster than it plays, or when enough of it has been collected. If someone skips ahead to a part that has not arrived, the picture waits for it. A lost connection continues where it stopped, for as long as the film session is open. The copy belongs to the account that asked for it. It is removed after 3 days, when that account signs out, or at once with **Remove it now**. If the app is closed when the 3 days end, the copy goes the next time it opens. Every piece is checked against the original before it is saved, so the sender's computer first reads the whole file once, which took about 8 seconds for 2.5 GB on a laptop. Send only films you are allowed to share.
 
 The transfer slows down when it starts to hold up the call. `npm run film:chat 3000` measured this on a simulated upload (one run each):
 
@@ -130,7 +130,7 @@ The transfer slows down when it starts to hold up the call. `npm run film:chat 3
 | 3 Mbps | 2.4 Mbps | 32 ms | 43 ms | 266 ms |
 | 10 Mbps | 7.8 Mbps | 31 ms | 52 ms | 73 ms |
 
-A 2 GB film takes about two hours at 2.4 Mbps, so ask for it before film night.
+At 2.4 Mbps, a two-hour film of up to about 1.7 GB can be watched almost at once. Larger films need a head start, so ask for them before film night. Early watching needs a browser with service workers; elsewhere the film opens when all of it is there.
 
 ## Looking after a server
 - **Back up:** run `node chat/host.cjs backup FOLDER`, with the same `DATA` setting. It is safe while the server runs. Set `BACKUP_DIR` to do this every day. Keep a copy on another computer or drive too, because a backup on the same disk is lost with it.

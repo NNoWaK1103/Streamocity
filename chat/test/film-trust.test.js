@@ -46,3 +46,8 @@ test('only the person who brought the film can say what it is',async()=>{
   assert.equal((await b.next('party',d=>d.party?.print)).party.print,good);assert.equal((await b.next('party',d=>d.party?.position===1)).party.print,good);assert.deepEqual(s.errors,[])
  }finally{await s.stop()}
 })
+test('the early player reads only this account\'s pieces',{timeout:60000},()=>scene(async({s,w,page,play,get,got})=>{
+ const ann=await s.user('ann',w.code),a=await page(w.owner),b=await page(ann);await play(a,1);await get(a,b);await got(b)
+ const src=await b.evaluate(()=>JSON.parse(localStorage.getItem('chat.film'))),load=(who,wait)=>b.evaluate(async([path,wait])=>{await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;while(!navigator.serviceWorker.controller)await new Promise(r=>setTimeout(r,50));const v=document.createElement('video');return Promise.race([new Promise(r=>{v.onloadedmetadata=()=>r('plays');v.onerror=()=>r('error');v.src=path}),new Promise(r=>setTimeout(()=>r('nothing'),wait))])},[`/film/${who}-${src.print}?type=video/webm`,wait])
+ assert.equal(await load(ann.id,8000),'plays');assert.notEqual(await load(w.owner.id,2500),'plays')
+}))

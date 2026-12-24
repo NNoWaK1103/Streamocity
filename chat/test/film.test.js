@@ -6,7 +6,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
 import {start} from './helpers.js'
-import {piece,pace} from '../client/pieces.js'
+import {piece,order,enough,pace} from '../client/pieces.js'
 // A playable clip padded with an empty block, so it takes several pieces to send.
 function film(size){const clip=readFileSync('fixtures/clock.webm'),pad=Buffer.alloc(size);for(let i=0;i<size;i+=4)pad.writeUInt32LE(i*2654435761%4294967296,i);const head=Buffer.alloc(9);head[0]=0xec;head.writeUInt32BE(0x01000000,1);head.writeUInt32BE(size,5);return Buffer.concat([clip,head,pad])}
 test('a film goes from friend to friend, continues after a break, and stays for next time',{timeout:120000},async()=>{
@@ -23,7 +23,7 @@ test('a film goes from friend to friend, continues after a break, and stays for 
   await a.locator('.party').getByRole('button',{name:'Send',exact:true}).click();await b.waitForFunction(()=>document.querySelector('.getting progress')?.value>5e6);if(process.env.SHOTS)await b.screenshot({path:process.env.SHOTS+'/film-get.png'})
   // The connection breaks. Finished pieces are kept, and no second yes is needed.
   await a.evaluate(()=>pcs.filter(p=>p.sctp).forEach(p=>p.close()));await b.evaluate(()=>pcs.filter(p=>p.sctp).forEach(p=>{const d=p.onconnectionstatechange;p.close();Object.defineProperty(p,'connectionState',{value:'failed'});d?.()}))
-  await b.locator('.party video').waitFor({timeout:40000});const total=await a.evaluate(()=>sent);assert.ok(total<data.length*1.7,'continued instead of starting again: '+total)
+  await b.getByText('This copy came from').waitFor({timeout:40000});const total=await a.evaluate(()=>sent);assert.ok(total<data.length*1.7,'continued instead of starting again: '+total)
   const hash=await b.evaluate(async()=>{const all=await (await navigator.storage.getDirectory()).getDirectoryHandle('films'),parts=[];for await(const dir of all.values())for(let n=0;;n++){const h=await dir.getFileHandle(String(n)).catch(()=>null);if(!h)break;parts.push(await h.getFile())}const d=await new Blob(parts).arrayBuffer();return [...new Uint8Array(await crypto.subtle.digest('SHA-256',d))].map(x=>x.toString(16).padStart(2,'0')).join('')});assert.equal(hash,createHash('sha256').update(data).digest('hex'),'every byte arrived')
   await a.getByRole('button',{name:'Play for everyone'}).click();await b.waitForFunction(()=>document.querySelector('.party video').currentTime>.3)
   // Coming back later finds the film without asking again.
@@ -50,5 +50,31 @@ test('starting another film ends the old transfer',{timeout:60000},async()=>{
   await c.evaluate(()=>ws.send(JSON.stringify({type:'party:start',data:{name:'other.webm',size:1000,duration:5}})));await b.getByRole('button',{name:/Get it from bob/}).waitFor();assert.equal(await b.locator('.getting').count(),0);await a.locator('.sending').waitFor({state:'detached'})
   await a.getByRole('button',{name:'Stop for everyone'}).click();await pick(c,'second.webm',2<<20);await b.getByText('second.webm').waitFor();assert.equal(await b.locator('.getting').count(),0);assert.equal(await a.locator('.sending').count(),0)
   await b.getByRole('button',{name:/Get it from bob/}).click();await c.locator('.party').getByRole('button',{name:'Send',exact:true}).click();await b.locator('.party video').waitFor();assert.equal(await b.locator('.warn').count(),0);assert.deepEqual(problems,[]);assert.deepEqual(s.errors,[])
+ }finally{await browser.close();await s.stop()}
+})
+test('the end of a film goes first and every byte has one place',async()=>{
+ const MB=1<<20
+ for(const size of [1,MB-1,MB,MB+1,2*MB,2*MB+5,3*MB,7*MB+3,300*MB+9,5000*MB+1]){
+  const o=order(size),step=piece(size);let at=0;const seen=new Set()
+  for(const n of o.pieces){assert.equal(o.place(at),n*step,size+' '+n);seen.add(n);at+=Math.min(step,size-n*step)}
+  assert.equal(at,size);assert.equal(seen.size,Math.ceil(size/step));assert.equal(o.head(size),size)
+  if(o.pieces.length>2)assert.deepEqual([...o.pieces.slice(0,3)],[o.pieces.length-2,o.pieces.length-1,0])
+ }
+ const GB=1e9,hours=7200;assert.equal(enough(2*GB,hours,5e7,4e5,0),true,'arrives faster than it plays');assert.equal(enough(2*GB,hours,5e7,2.7e5,0),false,'too slow');assert.equal(enough(2*GB,hours,1.2*GB,2.7e5,0),true,'enough has been collected');assert.equal(enough(2*GB,hours,5e7,1e7,3600),false,'the others are further along')
+})
+test('a film can be watched while it is still arriving',{timeout:90000},async()=>{
+ const s=await start({publicDir:'chat/public'}),browser=await chromium.launch({args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required']}),problems=[],data=film(10<<20)
+ try{
+  const w=await s.world(),page=async user=>{const c=await browser.newContext({viewport:{width:1100,height:760}}),[name,value]=user.cookie().split('=');await c.addCookies([{name,value,url:s.base,httpOnly:true,sameSite:'Strict'}]);const p=await c.newPage();p.setDefaultTimeout(20000);p.on('pageerror',e=>problems.push(e.message))
+   // Holds the film back halfway until the test lets go.
+   await p.addInitScript(()=>{const {send}=RTCDataChannel.prototype,full=Object.getOwnPropertyDescriptor(RTCDataChannel.prototype,'bufferedAmount').get;let sent=0,held=true;window.release=()=>{held=false};RTCDataChannel.prototype.send=function(d){if(this.label==='film'&&d.byteLength)sent+=d.byteLength;return send.call(this,d)};Object.defineProperty(RTCDataChannel.prototype,'bufferedAmount',{get(){return this.label==='film'&&held&&sent>8<<20?1e9:full.call(this)}})})
+   await p.goto(s.base);await p.getByRole('button',{name:'Lounge',exact:true}).click();await p.getByText('Voice connected').waitFor();return p}
+  const a=await page(w.owner),b=await page(await s.user('ann',w.code));await a.getByLabel('Watch a file together',{exact:true}).first().setInputFiles({name:'early.webm',mimeType:'video/webm',buffer:data})
+  await b.getByRole('button',{name:/Get it from owner/}).click();await a.locator('.party').getByRole('button',{name:'Send',exact:true}).click()
+  await b.locator('.party video').waitFor();await a.getByText('can already watch').waitFor();await a.getByRole('button',{name:'Play for everyone'}).click();await b.waitForFunction(()=>document.querySelector('.party video').currentTime>.3)
+  const half=await b.locator('.getting progress').evaluate(e=>e.value/e.max);assert.ok(half<1,'played with '+half+' of the film')
+  await a.evaluate(()=>release());await b.getByText('This copy came from').waitFor();assert.match(await b.locator('.party video').getAttribute('src'),/^\/film\//,'the picture is not interrupted when the rest has arrived')
+  const [saved]=await Promise.all([b.waitForEvent('download'),b.getByRole('button',{name:'Save it'}).click()]);assert.equal(createHash('sha256').update(readFileSync(await saved.path())).digest('hex'),createHash('sha256').update(data).digest('hex'),'every byte arrived')
+  assert.deepEqual(problems,[]);assert.deepEqual(s.errors,[])
  }finally{await browser.close();await s.stop()}
 })
