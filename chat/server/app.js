@@ -1,7 +1,7 @@
 import http from 'node:http'
 import {brotliCompressSync,constants} from 'node:zlib'
 import {readFileSync,existsSync,readdirSync,mkdtempSync,rmSync} from 'node:fs'
-import {createHash} from 'node:crypto'
+import {createHash,randomBytes} from 'node:crypto'
 import {join,extname} from 'node:path'
 import {tmpdir} from 'node:os'
 import {open} from './db.js'
@@ -27,7 +27,9 @@ const COOKIE='openstream_session'
 export function createApp({beat,patience={request:60000,upload:30000},database=':memory:',origin,open:openSignup=false,trustProxy=false,publicDir,voice:voiceOptions,push:pushOptions,filesDir,maxFile,quota,log=console.error}={}){
  const db=open(database),perms=permissions(db),auth=makeAuth(db),limits=limiter()
  const allowed=origin?new URL(origin):undefined
- const ctx=build({db,perms,auth,limits,config:{open:openSignup}})
+ // On a public address a stranger could be first. The code is new at every start and useless once an account exists.
+ const setupCode=origin?randomBytes(15).toString('base64url'):undefined
+ const ctx=build({db,perms,auth,limits,config:{open:openSignup,setupCode}})
  const calls=voice(ctx,voiceOptions)
  ctx.gateway=gateway({db,perms,snapshot:ctx.snapshot,onMessage:(c,m)=>m?.type==='focus'?c.focused=m.data?.on===true:calls.onMessage(c,m),onOffline:calls.onOffline,beforeSync:calls.sweep,every:beat})
  social(ctx)
@@ -109,7 +111,7 @@ export function createApp({beat,patience={request:60000,upload:30000},database='
   if(ctx.gateway.connections(session.user).length>=20)return socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n')
   ctx.gateway.accept(req,socket,head,session)
  })
- return {server,ctx,db,
+ return {server,ctx,db,setupCode:()=>db.get('select 1 from users')?undefined:setupCode,
   listen:(port=0,host='127.0.0.1')=>new Promise((ok,no)=>{server.once('error',no);server.listen(port,host,()=>ok(server.address().port))}),
   close:()=>new Promise(ok=>{ctx.closed=true;ctx.gateway.close();limits.stop();uploads.close();pushes.close();server.close(()=>{db.close();if(temporary)rmSync(temporary,{recursive:true,force:true});ok()});server.closeAllConnections()})}
 }

@@ -1,4 +1,4 @@
-import {randomBytes} from 'node:crypto'
+import {createHash,randomBytes,timingSafeEqual} from 'node:crypto'
 import {need,text,int,Fail} from './errors.js'
 import {P,ALL,DEFAULT} from './perms.js'
 import {username,passwordRule,hashPassword} from './auth.js'
@@ -114,11 +114,15 @@ export function build({db,perms,auth,limits,config}){
  }
  const joined=server=>ctx.gateway.resync(ctx.gateway.membersOf(server))
  const empty=()=>!db.get('select 1 from users')
- route('GET','/setup',()=>({first:empty(),open:config.open}),true)
+ route('GET','/setup',()=>({first:empty(),open:config.open,code:!!config.setupCode&&empty()}),true)
  route('POST','/register',async({body,ip,agent})=>{
   limits.take('register:'+ip,10,3600)
   const name=username(body.username),password=passwordRule(body.password),display=text(body.display||name,'Display name',{max:32})
-  const allowed=()=>{if(!empty()&&(body.invite||!config.open)){need(body.invite,403,'You need an invite to create an account here');return invite(body.invite)}}
+  const setup=typeof body.setup==='string'?body.setup:'',hashed=t=>createHash('sha256').update(t).digest()
+  const allowed=()=>{
+   if(empty()&&config.setupCode)need(timingSafeEqual(hashed(setup),hashed(config.setupCode)),403,'Enter the setup code that the server printed when it started')
+   if(!empty()&&(body.invite||!config.open)){need(body.invite,403,'You need an invite to create an account here');return invite(body.invite)}
+  }
   allowed()
   const hash=await hashPassword(password),id=db.id()
   const server=db.tx(()=>{

@@ -2357,7 +2357,7 @@ var require_websocket = __commonJS({
     var net = require("net");
     var querystring = require("querystring");
     var tls = require("tls");
-    var { randomBytes: randomBytes9, createHash: createHash5 } = require("crypto");
+    var { randomBytes: randomBytes10, createHash: createHash6 } = require("crypto");
     var { Duplex, Readable } = require("stream");
     var { URL: URL2 } = require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -2911,7 +2911,7 @@ var require_websocket = __commonJS({
         }
       }
       const defaultPort = isSecure ? 443 : 80;
-      const key = randomBytes9(16).toString("base64");
+      const key = randomBytes10(16).toString("base64");
       const request = isSecure ? https.request : http2.request;
       const protocolSet = /* @__PURE__ */ new Set();
       let perMessageDeflate;
@@ -3064,7 +3064,7 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest4 = createHash5("sha1").update(key + GUID).digest("base64");
+        const digest4 = createHash6("sha1").update(key + GUID).digest("base64");
         if (res.headers["sec-websocket-accept"] !== digest4) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
@@ -3449,7 +3449,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter = require("events");
     var http2 = require("http");
     var { Duplex } = require("stream");
-    var { createHash: createHash5 } = require("crypto");
+    var { createHash: createHash6 } = require("crypto");
     var extension2 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -3763,7 +3763,7 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest4 = createHash5("sha1").update(key + GUID).digest("base64");
+        const digest4 = createHash6("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
@@ -4413,11 +4413,13 @@ function build({ db, perms, auth: auth2, limits, config }) {
   }
   const joined = (server) => ctx.gateway.resync(ctx.gateway.membersOf(server));
   const empty = () => !db.get("select 1 from users");
-  route("GET", "/setup", () => ({ first: empty(), open: config.open }), true);
+  route("GET", "/setup", () => ({ first: empty(), open: config.open, code: !!config.setupCode && empty() }), true);
   route("POST", "/register", async ({ body, ip, agent }) => {
     limits.take("register:" + ip, 10, 3600);
     const name = username(body.username), password = passwordRule(body.password), display = text(body.display || name, "Display name", { max: 32 });
+    const setup = typeof body.setup === "string" ? body.setup : "", hashed = (t) => (0, import_node_crypto2.createHash)("sha256").update(t).digest();
     const allowed = () => {
+      if (empty() && config.setupCode) need((0, import_node_crypto2.timingSafeEqual)(hashed(setup), hashed(config.setupCode)), 403, "Enter the setup code that the server printed when it started");
       if (!empty() && (body.invite || !config.open)) {
         need(body.invite, 403, "You need an invite to create an account here");
         return invite(body.invite);
@@ -6102,7 +6104,8 @@ var COOKIE = "openstream_session";
 function createApp({ beat, patience = { request: 6e4, upload: 3e4 }, database = ":memory:", origin, open: openSignup = false, trustProxy = false, publicDir, voice: voiceOptions, push: pushOptions, filesDir, maxFile, quota, log = console.error } = {}) {
   const db = open(database), perms = permissions(db), auth2 = auth(db), limits = limiter();
   const allowed = origin ? new URL(origin) : void 0;
-  const ctx = build({ db, perms, auth: auth2, limits, config: { open: openSignup } });
+  const setupCode = origin ? (0, import_node_crypto8.randomBytes)(15).toString("base64url") : void 0;
+  const ctx = build({ db, perms, auth: auth2, limits, config: { open: openSignup, setupCode } });
   const calls = voice(ctx, voiceOptions);
   ctx.gateway = gateway({ db, perms, snapshot: ctx.snapshot, onMessage: (c, m) => m?.type === "focus" ? c.focused = m.data?.on === true : calls.onMessage(c, m), onOffline: calls.onOffline, beforeSync: calls.sweep, every: beat });
   social(ctx);
@@ -6207,6 +6210,7 @@ function createApp({ beat, patience = { request: 6e4, upload: 3e4 }, database = 
     server,
     ctx,
     db,
+    setupCode: () => db.get("select 1 from users") ? void 0 : setupCode,
     listen: (port = 0, host = "127.0.0.1") => new Promise((ok, no) => {
       server.once("error", no);
       server.listen(port, host, () => ok(server.address().port));
@@ -6396,6 +6400,7 @@ async function main() {
   const app = createApp({ filesDir: (0, import_node_path4.join)(DATA, "files"), maxFile: +MAX_UPLOAD_MB * 1048576, quota: +USER_QUOTA_MB * 1048576, database: (0, import_node_path4.join)(DATA, "chat.db"), origin: ORIGIN, open: OPEN_REGISTRATION === "1", trustProxy: TRUST_PROXY === "1", voice: { ice, limit: +VOICE_LIMIT, turn: TURN_URLS ? { urls: TURN_URLS.split(","), secret: TURN_SECRET } : void 0 }, push: PUSH === "1" && ORIGIN?.startsWith("https:") ? { contact: new URL(ORIGIN).origin } : void 0, publicDir: process.env.PUBLIC_DIR || "chat/public" });
   const port = await app.listen(+PORT, HOST);
   console.log("OpenStream Chat is ready at " + (ORIGIN || "http://127.0.0.1:" + port));
+  if (app.setupCode()) console.log("Nobody has an account yet. Setup code for the first one: " + app.setupCode());
   if (BACKUP_DIR) daily(BACKUP_DIR);
   for (const s of ["SIGINT", "SIGTERM"]) process.once(s, () => (stun?.close(), app).close().then(() => process.exit(0)));
 }

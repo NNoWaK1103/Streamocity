@@ -21,7 +21,7 @@ This works on one computer only, because browsers allow microphones and screen s
 npm ci
 npm run chat
 ```
-It listens on `http://127.0.0.1:4790`. The first account can be created freely. Everyone after that needs an invite from a server member.
+It listens on `http://127.0.0.1:4790`. The first account can be created freely on this computer. With `ORIGIN` set, it needs the setup code that the server prints when it starts. Everyone after that needs an invite from a server member.
 
 Without installing dependencies, run `Start-Chat.cmd` on Windows or `Start-Chat.sh` on Linux.
 
@@ -48,7 +48,7 @@ For access from other devices, put it behind a reverse proxy with HTTPS and set 
 1. Open TCP ports 80 and 443 and UDP port 3478. On a home network, forward them to the server.
 2. In `chat/deploy`, create a file named `.env` containing `DOMAIN=chat.example.com`.
 3. Run `docker compose up -d --build`.
-4. Open the address straight away and create the first account, because the first one needs no invite.
+4. Run `docker compose logs chat` and copy the setup code. Open the address and create the first account with it. Nobody can register without the code, and it stops working once that account exists. A restart prints a new one.
 
 If `docker compose ps` shows `https` as unhealthy, another program is probably using port 443.
 
