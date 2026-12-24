@@ -100,6 +100,11 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+          # Otherwise every build downloads the same libraries again, and the public servers start refusing.
+          cache: gradle
+          cache-dependency-path: |
+            chat/android/**/*.gradle*
+            chat/android/gradle/wrapper/gradle-wrapper.properties
       - run: npm ci
       - run: ./gradlew --console=plain assembleDebug testDebugUnitTest lintDebug
         working-directory: chat/android
