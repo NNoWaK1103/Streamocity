@@ -77,10 +77,10 @@ const events={
   else if(mentions.includes(state.me))c.mentions++
   for(const f of hooks.message)f(m,c,mentions.includes(state.me))
  },
- edit(d){update(d,m=>({...m,content:d.content,edited:d.edited}))},
- pin(d){update(d,m=>({...m,pinned:d.pinned}))},
+ edit(d){patch(d,m=>({...m,content:d.content,edited:d.edited}))},
+ pin(d){patch(d,m=>({...m,pinned:d.pinned}))},
  delete(d){const box=state.messages.get(d.channel);if(box)box.list=box.list.filter(m=>m.id!==d.id)},
- reaction(d){update(d,m=>{
+ reaction(d){patch(d,m=>{
   const old=m.reactions.find(r=>r.emoji===d.emoji),next={emoji:d.emoji,count:d.count,mine:d.user===state.me?d.on:!!old?.mine}
   return {...m,reactions:!d.count?m.reactions.filter(r=>r!==old):old?m.reactions.map(r=>r===old?next:r):[...m.reactions,next]}
  })},
@@ -92,11 +92,11 @@ const events={
  presence({user,online}){online?state.online.add(user):state.online.delete(user);state.online=new Set(state.online)},
  status(d){state.status=d.status},
  notify(d){state.notify=d},
- thread(d){update(d,m=>({...m,thread:d.thread}))},
+ thread(d){patch(d,m=>({...m,thread:d.thread}))},
  user(u){state.users.set(u.id,u)},
  read({channel,message}){const c=state.channels.get(channel);if(c){c.read=Math.max(c.read,message);if(c.read>=c.last)c.mentions=0}}
 }
-function update(d,fn){const box=state.messages.get(d.channel);if(box)box.list=box.list.map(m=>m.id===d.id?fn(m):m)}
+export function patch(d,fn){const box=state.messages.get(d.channel);if(box)box.list=box.list.map(m=>m.id===d.id?fn(m):m)}
 function receive(type,data){(events[type]??hooks.event[type])?.(data);changed()}
 
 // --- Navigation and history

@@ -44,7 +44,7 @@ export function build({db,perms,auth,limits,config}){
    return {id:r.id,channel:r.channel_id,author:r.author_id,content:r.content,time:db.time(r.id),edited:r.edited??undefined,pinned:!!r.pinned||undefined,
     reactions:reactions.get(r.id)??[],reply:r.reply_to?{id:r.reply_to,author:q?.author,content:q?.content}:undefined}
   })
-  for(const f of ctx.decorate)f(out)
+  for(const f of ctx.decorate)f(out,viewer)
   return out
  }
  ctx.decorate=[]
@@ -277,6 +277,7 @@ export function build({db,perms,auth,limits,config}){
   limits.take('edit:'+user,20,20)
   const m=visibleMessage(user,p.message,P.SEND)
   need(m.author_id===user,403,'You can only edit your own messages')
+  need(!db.get('select 1 from polls where message_id=?',m.id),400,'A poll cannot be edited, because people may have voted')
   db.run('update messages set content=?,edited=? where id=?',text(body.content,'Message',{max:4000}),Date.now(),m.id)
   const now=message(m.id)
   ctx.gateway.toChannel(m.channel_id,'edit',{id:m.id,channel:m.channel_id,content:now.content,edited:now.edited})

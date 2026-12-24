@@ -49,6 +49,9 @@ create table push(endpoint text primary key,user_id integer not null references 
 `,`
 create table timeouts(server_id integer not null references servers on delete cascade,user_id integer not null references users on delete cascade,until integer not null,primary key(server_id,user_id)) without rowid;
 alter table channels add column slow integer not null default 0;
+`,`
+create table polls(message_id integer primary key references messages on delete cascade,options text not null,multi integer not null,closes integer not null);
+create table votes(message_id integer not null references polls on delete cascade,user_id integer not null references users on delete cascade,option integer not null,primary key(message_id,user_id,option)) without rowid;create index votes_user on votes(user_id);
 `]
 export function open(path){
  const db=new DatabaseSync(path)

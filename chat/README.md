@@ -60,6 +60,9 @@ Each server, channel and conversation can notify you about every message, only m
 
 Set `PUSH=1` to offer notifications while the app is closed, in browsers and in the app installed from a browser. Each person turns this on for each device. It needs HTTPS, and on iPhone the app must be on the home screen first. These notifications travel through the browser maker's push service, such as Google, Mozilla, Apple or Microsoft. The text is encrypted for the receiving browser, but the service can see when a device is notified. Without `PUSH=1` nothing is sent to them. The Android app cannot receive these.
 
+## Polls and voice messages
+The **⋯** button next to the message box creates a poll or records a voice message of up to 5 minutes. Votes are shown to other people only as totals, but whoever runs the server can read them in its database. A poll cannot be edited.
+
 ## Moderation
 People who can remove members can also time someone out for 5 minutes to 4 weeks. During a timeout they can read, but not write, react or join voice, and leaving and rejoining does not end it. Administrators cannot be timed out. **Slow mode** makes people wait between messages in a channel and its threads.
 

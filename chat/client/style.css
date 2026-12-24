@@ -60,3 +60,6 @@ dialog{padding:0;border:1px solid var(--line);border-radius:14px;background:var(
 .screen{position:relative;flex:1;min-height:0;display:flex}.screen canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}.stream:fullscreen .screen{height:100%}
 
 .slow{display:block;padding:0 .3rem .25rem}
+
+.poll{display:grid;gap:.4rem;margin:.4rem 0;max-width:28rem}.poll button{position:relative;display:flex;justify-content:space-between;gap:1rem;text-align:left;overflow:hidden;background:var(--raise);border:1px solid var(--line)}.poll button:disabled{opacity:1}.poll button>i{position:absolute;inset:0 auto 0 0;background:var(--accent);opacity:.16;transition:width .2s}.poll button[aria-pressed=true]{border-color:var(--accent)}.poll span{position:relative;overflow-wrap:anywhere;min-width:0}.poll button small{position:relative;white-space:nowrap;color:var(--text)}
+.recording{display:flex;align-items:center;gap:.7rem;padding:.5rem;background:var(--side);border-radius:10px 10px 0 0}.recording span{flex:1;font-variant-numeric:tabular-nums}.voice-message{display:flex;align-items:center;gap:.5rem;max-width:26rem}.voice-message audio{flex:1;min-width:0}.stack button .icon{vertical-align:-.3rem}
