@@ -40,22 +40,24 @@ function Picture(){
   <label class="field"><span>Delay</span><select value={pref.get('buffer',0)} onChange={e=>setBuffer(+e.currentTarget.value)}><option value={0}>Automatic</option><option value={40}>Short · for games</option><option value={250}>Smooth · for an uneven connection</option></select></label>
   <label class="check"><input type="checkbox" checked={helps()} onChange={e=>setHelps(e.currentTarget.checked)}/> Help pass streams on</label><p class="dim">When the person sharing wants to save upload, you send the stream on to up to 2 others. This uses your upload and some of your graphics card or processor.</p></div></Modal>
 }
+// When the stream comes from somewhere new, the old picture stays until the new one has a frame to show.
 function Watched({stream,muted,label,shown}){
- const box=useRef(),look=useStore().look??pref.get('look','')
+ const box=useRef(),look=useStore().look??pref.get('look',''),[front,setFront]=useState(stream)
  useEffect(()=>{
   if(!look)return shown('')
-  const v=box.current.querySelector('video'),c=document.createElement('canvas');c.hidden=true;c.setAttribute('aria-hidden','true');box.current.append(c)
+  const v=box.current.querySelector('video:not(.waiting)'),c=document.createElement('canvas');c.hidden=true;c.setAttribute('aria-hidden','true');box.current.append(c)
   let text='';const status={get textContent(){return text},set textContent(t){text=t;shown(c.hidden?'':t)}}
   const r=renderer(v,c,{value:'Auto'},{checked:false},status,{value:look});r.refresh()
   return ()=>{r.stop();c.remove();shown('')}
- },[look,stream])
- return <div class="screen" ref={box}><Video stream={stream} muted={muted} label={label}/></div>
+ },[look,front])
+ return <div class="screen" ref={box}>{[...new Set([front,stream])].map(x=><Video key={x.id} stream={x} muted={muted||x!==front} label={label} ready={x===front?undefined:()=>setFront(x)}/>)}</div>
 }
-function Video({stream,muted,label}){
- const ref=useRef()
+function Video({stream,muted,label,ready}){
+ const ref=useRef(),waiting=!!ready
+ useEffect(()=>{if(!ready)return;const v=ref.current;if(!v.requestVideoFrameCallback){v.onloadeddata=ready;return}const id=v.requestVideoFrameCallback(ready);return ()=>v.cancelVideoFrameCallback(id)},[waiting])
  useEffect(()=>{const v=ref.current;v.srcObject=stream;v.play().catch(()=>{});return ()=>{v.srcObject=null}},[stream])
  useEffect(()=>{ref.current.muted=!!muted},[muted])
- return <video ref={ref} autoplay playsinline muted={muted} aria-label={label} onDblClick={e=>e.currentTarget.requestFullscreen?.()}/>
+ return <video ref={ref} class={waiting?'waiting':undefined} aria-hidden={waiting||undefined} autoplay playsinline muted={muted} aria-label={label} onDblClick={e=>e.currentTarget.requestFullscreen?.()}/>
 }
 function Stream({m,kind}){
  const s=useStore(),box=useRef(),mine=m.peer===voice.self,i=voice.ins.get(m.peer+':'+kind),name=nameOf(m.user),own=voice[kind],[quiet,setQuiet]=useState(false),[drawn,setDrawn]=useState('')
