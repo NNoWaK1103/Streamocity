@@ -14,7 +14,7 @@ try{
  const rate=async(label,seconds=8)=>{await a.waitForTimeout(3000);const x=await a.evaluate(()=>sent()),t=Date.now();await a.waitForTimeout(seconds*1000);const y=await a.evaluate(()=>sent()),ms=Date.now()-t;console.log(label.padEnd(34),Object.keys(x).map(k=>`${k} ${Math.round((y[k]-x[k])*8/ms)} kbps`).join('  '))}
  await rate('Voice to 2 people, test tone')
  await a.getByRole('button',{name:'Mute',exact:true}).click();await rate('Voice to 2 people, muted')
- await a.getByRole('button',{name:'Share screen'}).click();await a.getByRole('button',{name:'Choose what to share'}).click();await b.getByRole('button',{name:'Watch'}).waitFor();await rate('Movie share, nobody watching')
- await b.getByRole('button',{name:'Watch'}).click();await rate('Movie share, 1 watching')
- await c.getByRole('button',{name:'Watch'}).click();await rate('Movie share, 2 watching')
+ await a.getByRole('button',{name:'Share screen'}).click();await a.getByRole('button',{name:'Choose what to share'}).click();await b.getByRole('button',{name:'Watch',exact:true}).waitFor();await rate('Movie share, nobody watching')
+ await b.getByRole('button',{name:'Watch',exact:true}).click();await rate('Movie share, 1 watching')
+ await c.getByRole('button',{name:'Watch',exact:true}).click();await rate('Movie share, 2 watching')
 }finally{await browser.close();await s.stop()}

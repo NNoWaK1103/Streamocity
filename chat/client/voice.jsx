@@ -4,6 +4,7 @@ import {state,set,useStore,hooks,pref,toast} from './store.js'
 import {slots} from './slots.js'
 import {P,can,channelTitle} from './model.js'
 import {Avatar,Form,Icon,IconButton,Modal,nameOf} from './ui.jsx'
+import {Party,PartyButton} from './party.jsx'
 import {userTabs} from './dialogs.jsx'
 import {voice,presets,join,leave,setMuted,setDeaf,shareScreen,shareCamera,stopStream,watch,unwatch,viewers,volume,setVolume,ptt,openMic} from './voice.js'
 const canShare=()=>!!navigator.mediaDevices?.getDisplayMedia
@@ -13,6 +14,7 @@ function Controls({c}){
  return <div class="controls"><IconButton icon="mic" off={voice.muted||voice.deaf} aria-pressed={!voice.muted&&!voice.deaf} label={voice.muted||voice.deaf?'Unmute':'Mute'} onClick={()=>setMuted(!voice.muted&&!voice.deaf)}/><IconButton icon="deaf" off={voice.deaf} aria-pressed={voice.deaf} label={voice.deaf?'Undeafen':'Deafen'} onClick={()=>setDeaf(!voice.deaf)}/>
   {stream&&<IconButton icon="camera" aria-pressed={!!voice.camera} label={voice.camera?'Turn camera off':'Turn camera on'} onClick={()=>shareCamera().catch(()=>toast('Camera unavailable or blocked'))}/>}
   {stream&&canShare()&&<IconButton icon="screen" aria-pressed={!!voice.screen} label={voice.screen?'Stop sharing':'Share screen'} onClick={()=>voice.screen?stopStream('screen'):set({modal:Share})}/>}
+  {stream&&<PartyButton/>}
   <button type="button" class="danger" onClick={()=>leave()}>Leave</button></div>
 }
 function Share(){
@@ -50,7 +52,8 @@ slots.stage=function({c}){
  const members=voice.members.get(c.id)??[],here=voice.channel===c.id
  if(c.kind!=='voice'&&!members.length&&!here)return null
  const streams=members.flatMap(m=>['screen','camera'].filter(k=>m[k]).map(kind=>({m,kind})))
- return <section class={'stage'+(streams.length?' live':'')} aria-label="Voice">
+ return <section class={'stage'+(streams.length||here&&voice.party?' live':'')} aria-label="Voice">
+  {here&&<Party/>}
   {here&&!!streams.length&&<div class="streams">{streams.map(({m,kind})=><Stream key={m.peer+kind} m={m} kind={kind}/>)}</div>}
   <div class="people-row">{members.map(m=><Person key={m.peer} m={m}/>)}{!members.length&&<p class="dim">{here?'Joining…':'Nobody is here yet.'}</p>}</div>
   {here?<Controls c={c}/>:can(c,P.CONNECT)?<button type="button" class="primary" onClick={()=>join(c.id)}>{c.kind==='voice'?'Join voice':'Join call'}</button>:<p class="dim">You cannot join this voice channel.</p>}

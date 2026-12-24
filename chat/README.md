@@ -37,6 +37,9 @@ Apps ask for a server address or invite link, and require HTTPS except on the sa
 ## Files
 Large PNG, JPEG and WebP pictures are resized to 2048 pixels before upload. JPEG photos are always redrawn, which removes location and camera details. Other files are sent unchanged and keep any details stored inside them. The server decides a file's type from its contents, and unknown types always download instead of opening. Attachments follow the permissions of their channel.
 
+## Watch together
+In a call, choose **Watch a file together** and pick a video. Everyone else picks their own copy. Play, pause and seek are shared, small drift is corrected by a slight speed change, and no video is sent. Files must be in a format the browser can play. The file name, length and size are shared with the call. The file itself stays on each computer.
+
 ## Looking after a server
 - **Back up:** stop the server and copy the whole `DATA` folder.
 - **Forgotten password:** on the server computer run `node chat/host.cjs reset-password NAME`, with the same `DATA` setting.
