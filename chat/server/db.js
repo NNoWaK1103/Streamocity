@@ -56,6 +56,9 @@ create table votes(message_id integer not null references polls on delete cascad
 create table events(id integer primary key,server_id integer not null references servers on delete cascade,created_by integer not null references users,name text not null,details text not null,place integer references channels on delete set null,starts integer not null,told integer not null default 0);create index events_server on events(server_id,starts);create index events_told on events(told,starts);
 create table going(event_id integer not null references events on delete cascade,user_id integer not null references users on delete cascade,primary key(event_id,user_id)) without rowid;create index going_user on going(user_id);
 create table forwards(message_id integer primary key references messages on delete cascade,author_id integer not null references users);
+`,`
+create table totp(user_id integer primary key references users on delete cascade,secret text not null,active integer not null,last integer not null);
+create table recovery(user_id integer not null references users on delete cascade,hash text not null,primary key(user_id,hash)) without rowid;
 `]
 export function open(path){
  const db=new DatabaseSync(path)

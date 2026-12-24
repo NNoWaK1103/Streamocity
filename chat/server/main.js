@@ -15,8 +15,8 @@ async function resetPassword(name){
  try{
   if(!user)throw Error('Nobody uses that username')
   const password=randomBytes(12).toString('base64url'),hash=await hashPassword(password)
-  db.tx(()=>{db.run('update users set password=? where id=?',hash,user.id);db.run('delete from sessions where user_id=?',user.id)})
-  console.log(`Temporary password for ${name}: ${password}\nAsk them to sign in and change it. Restart the server to disconnect devices that are still online.`)
+  db.tx(()=>{db.run('update users set password=? where id=?',hash,user.id);for(const t of ['sessions','totp','recovery'])db.run(`delete from ${t} where user_id=?`,user.id)})
+  console.log(`Temporary password for ${name}: ${password}\nTwo-step sign-in is off for them. Ask them to sign in and change it. Restart the server to disconnect devices that are still online.`)
  }finally{db.close()}
 }
 // Run on the server computer, also while the server is running: node chat/host.cjs backup FOLDER

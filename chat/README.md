@@ -66,6 +66,9 @@ The **⋯** button next to the message box creates a poll or records a voice mes
 ## Events and forwarding
 **Events** at the top of a server's channel list plans something for a date, optionally in a voice channel. People who say they are going get a reminder when it starts. Events in a channel someone cannot see are hidden from them. **Forward** copies a message's text to another chat with the writer's name. It does not notify anyone it mentions, and leaves attachments behind.
 
+## Account security
+**Settings > Security** lists every signed-in device and can sign them out. **Two-step sign-in** asks for a code from an authenticator app as well as the password, and gives eight one-time recovery codes. If someone loses both, whoever runs the server can use `node chat/host.cjs reset-password NAME`, which also turns it off. App keys are stored in the server's database, so keep that file and its backups private.
+
 ## Moderation
 People who can remove members can also time someone out for 5 minutes to 4 weeks. During a timeout they can read, but not write, react or join voice, and leaving and rejoining does not end it. Administrators cannot be timed out. **Slow mode** makes people wait between messages in a channel and its threads.
 
@@ -91,7 +94,7 @@ Voice, cameras and screens go directly between people, so the server carries onl
 - Quality presets, sender limits and codec selection are shared with OpenStream. **Game** and **Full HD** are new and have not been measured for quality.
 - When a viewer's connection or computer cannot keep up, only that viewer's picture gets smaller, and it grows back when things improve. `npm run adapt:chat 350` measured this once with a demanding moving scene over a 350 kbps link shared with voice: a fixed 480p picture managed 0.6 frames per second, and adapting gave 427×240 at 17. The browser's own scaling gave 318×180 at 17. At 200 kbps none of them were watchable.
 - Viewers can choose **Picture options** on a stream. **Cleaner** and **Sharper** are OpenStream's display filters, run on the viewer's graphics card when the picture is enlarged. They add no upload. They are sharpening filters, not AI, and cannot restore detail that was never sent. **Original** is the default and leaves room for driver upscalers such as RTX video enhancement.
-- **Save my upload** in the sharing window lets viewers who turned on **Help pass streams on** (in Picture options) forward the stream to up to two others each. Forwarded streams are compressed a second time, so they can look slightly worse and arrive a little later. If a helper leaves, their viewers go back to the source. With three viewers on the Movie preset, one local run measured 448 kbps of upload for the sharer instead of 1,349, and 1,096 kbps for the helper (`npm run pass:chat`). Both settings are off by default.
+- **Save my upload** in the sharing window lets viewers who turned on **Help pass streams on** (in Picture options) forward the stream to up to two others each. Forwarded streams are compressed a second time, so they can look slightly worse and arrive a little later. If a helper leaves, their viewers go back to the source. A helper could technically alter what they forward, so the stream always says who is passing it on. With three viewers on the Movie preset, one local run measured 448 kbps of upload for the sharer instead of 1,349, and 1,096 kbps for the helper (`npm run pass:chat`). Both settings are off by default.
 - Open UDP port 3478 for calls between networks. Networks that block direct connections also need a TURN server.
 - People in a call can learn each other's IP addresses, as with any direct connection.
 

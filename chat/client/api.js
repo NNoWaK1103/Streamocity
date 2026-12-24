@@ -41,12 +41,13 @@ export async function boot(){
   try{set({setup:await call('GET','/setup'),phase:'auth'})}catch{setTimeout(boot,2000)}
  }
 }
-export async function signIn(path,body){await call('POST',path,body);retry=0;connect()}
+// Returns true when the account also wants a code from an app.
+export async function signIn(path,body){const r=await call('POST',path,body);if(r.code)return true;retry=0;connect()}
 export async function signOut(){await attempt('POST','/logout',{});signedOut();try{set({setup:await call('GET','/setup')})}catch{}}
 
 function snapshot(d,fresh){
  const started=state.phase==='app'
- state.me=d.me;state.status=d.status;state.notify=d.notify;state.servers=d.servers;state.online=new Set(d.online)
+ state.me=d.me;state.status=d.status;state.notify=d.notify;state.twoStep=d.twoStep;state.servers=d.servers;state.online=new Set(d.online)
  for(const u of d.users)state.users.set(u.id,u)
  state.channels=new Map(d.channels.map(c=>[c.id,c]))
  for(const f of hooks.sync)f(d)

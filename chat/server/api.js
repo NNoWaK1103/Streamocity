@@ -134,6 +134,8 @@ export function build({db,perms,auth,limits,config}){
   limits.take('login:'+ip,20,300)
   if(typeof body.username==='string')limits.take('login-name:'+body.username.trim().toLowerCase().slice(0,40),10,300)
   const id=await auth.check(body.username,body.password)
+  // The password was right. Ask for the second step without signing in yet.
+  if(!ctx.secondStep(id,body.code))return {body:{code:true}}
   return {token:auth.issue(id,agent),body:{user:getUser(id)}}
  },true)
  route('POST','/logout',({user,session})=>{db.run('delete from sessions where hash=?',session);ctx.gateway.drop(user,session);return {token:'',body:{}}})
