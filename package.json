@@ -4,8 +4,9 @@
   "description": "",
   "main": "server.js",
   "scripts": {
-    "test": "node session.unit.js && node pipeline.test.js && node codec.unit.js && node bench.js && node scale.test.js && node test.js && node session.test.js",
+    "test": "node session.unit.js && node lab.unit.js && node pipeline.test.js && node codec.unit.js && node bench.js && node scale.test.js && node test.js && node session.test.js",
     "start": "node server.js",
+    "lab": "node lab.js",
     "build": "esbuild app.js --bundle --minify --format=esm --splitting --entry-names=client --chunk-names=relay-[name] --outdir=public && esbuild server.js --bundle --platform=node --outfile=host.cjs",
     "watchtest": "node watch.test.js",
     "codectest": "node codec.test.js",
