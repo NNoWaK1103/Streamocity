@@ -7,3 +7,4 @@ OpenStream-reply*.json
 runtime/
 OpenStream-sender*.json
 OpenStream-viewer*.json
+chat-data/

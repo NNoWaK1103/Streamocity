@@ -1,0 +1,57 @@
+import {DatabaseSync} from 'node:sqlite'
+// Append only. Each entry runs once, in order, tracked by user_version.
+const migrations=[`
+create table users(id integer primary key,username text not null unique collate nocase,display text not null,password text not null,bio text not null default '',color integer not null default 0,created integer not null);
+create table sessions(hash text primary key,user_id integer not null references users on delete cascade,created integer not null,seen integer not null,agent text not null default '');
+create index sessions_user on sessions(user_id);
+create table servers(id integer primary key,name text not null,owner_id integer not null references users);
+create table members(server_id integer not null references servers on delete cascade,user_id integer not null references users on delete cascade,joined integer not null,primary key(server_id,user_id)) without rowid;
+create index members_user on members(user_id);
+create table roles(id integer primary key,server_id integer not null references servers on delete cascade,name text not null,color text not null default '',position integer not null,perms integer not null,everyone integer not null default 0);
+create index roles_server on roles(server_id);
+create table member_roles(role_id integer not null references roles on delete cascade,server_id integer not null,user_id integer not null,primary key(role_id,user_id),foreign key(server_id,user_id) references members on delete cascade) without rowid;
+create index member_roles_member on member_roles(server_id,user_id);
+create table channels(id integer primary key,server_id integer references servers on delete cascade,kind text not null check(kind in('text','voice','category','dm','group')),name text not null default '',topic text not null default '',parent_id integer references channels on delete set null,position integer not null default 0,last_message integer not null default 0);
+create index channels_server on channels(server_id);
+create table channel_overrides(channel_id integer not null references channels on delete cascade,role_id integer not null references roles on delete cascade,allow integer not null default 0,deny integer not null default 0,primary key(channel_id,role_id)) without rowid;
+create table recipients(channel_id integer not null references channels on delete cascade,user_id integer not null references users on delete cascade,primary key(channel_id,user_id)) without rowid;
+create index recipients_user on recipients(user_id);
+create table messages(id integer primary key,channel_id integer not null references channels on delete cascade,author_id integer not null references users,content text not null,reply_to integer,edited integer,pinned integer not null default 0,nonce text);
+create index messages_channel on messages(channel_id,id);
+create table reactions(message_id integer not null references messages on delete cascade,emoji text not null,user_id integer not null references users on delete cascade,created integer not null,primary key(message_id,emoji,user_id)) without rowid;
+create table reads(user_id integer not null references users on delete cascade,channel_id integer not null references channels on delete cascade,message_id integer not null,primary key(user_id,channel_id)) without rowid;
+create table mentions(message_id integer not null references messages on delete cascade,user_id integer not null references users on delete cascade,channel_id integer not null,primary key(user_id,channel_id,message_id)) without rowid;
+create index mentions_message on mentions(message_id);
+create table invites(code text primary key,server_id integer not null references servers on delete cascade,creator_id integer not null references users,expires integer,max_uses integer,uses integer not null default 0);
+create table bans(server_id integer not null references servers on delete cascade,user_id integer not null references users on delete cascade,reason text not null default '',primary key(server_id,user_id)) without rowid;
+`]
+export function open(path){
+ const db=new DatabaseSync(path)
+ db.exec('pragma journal_mode=wal;pragma synchronous=normal;pragma foreign_keys=on;pragma busy_timeout=3000')
+ const cache=new Map()
+ const prep=sql=>{let s=cache.get(sql);if(!s)cache.set(sql,s=db.prepare(sql));return s}
+ let depth=0
+ const api={
+  get:(sql,...a)=>prep(sql).get(...a),
+  all:(sql,...a)=>prep(sql).all(...a),
+  run:(sql,...a)=>prep(sql).run(...a),
+  // Synchronous on purpose: no other request can interleave inside a transaction.
+  tx(fn){
+   if(depth)return fn()
+   db.exec('begin immediate');depth++
+   try{const r=fn();db.exec('commit');return r}
+   catch(e){db.exec('rollback');throw e}
+   finally{depth--}
+  },
+  close(){cache.clear();db.close()}
+ }
+ let version=api.get('pragma user_version').user_version
+ if(version>migrations.length){db.close();throw Error('This database was created by a newer version of the app')}
+ for(;version<migrations.length;version++)api.tx(()=>{db.exec(migrations[version]);db.exec('pragma user_version='+(version+1))})
+ // Time-ordered IDs that stay inside JavaScript's safe integer range for decades.
+ const epoch=Date.UTC(2026,0,1)
+ let last=Math.max(...['users','servers','roles','channels','messages'].map(t=>api.get(`select coalesce(max(id),0) m from ${t}`).m))
+ api.id=()=>last=Math.max(last+1,(Date.now()-epoch)*4096)
+ api.time=id=>Math.floor(id/4096)+epoch
+ return api
+}

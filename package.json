@@ -10,7 +10,9 @@
     "watchtest": "node watch.test.js",
     "codectest": "node codec.test.js",
     "resize": "node resize.test.js",
-    "gputest": "node gpu.test.js"
+    "gputest": "node gpu.test.js",
+    "chat": "node chat/server/main.js",
+    "test:chat": "node --test \"chat/test/*.test.js\""
   },
   "keywords": [],
   "author": "",
