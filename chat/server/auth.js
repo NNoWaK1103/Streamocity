@@ -8,6 +8,7 @@ export async function hashPassword(password){
  return `scrypt$${params.N}$${salt.toString('base64url')}$${(await derive(password.normalize('NFKC'),salt,32,params)).toString('base64url')}`
 }
 async function verify(password,stored){
+ if(!stored.startsWith('scrypt$'))return false
  const [,N,salt,key]=stored.split('$'),expected=Buffer.from(key,'base64url')
  return timingSafeEqual(await derive(password.normalize('NFKC'),Buffer.from(salt,'base64url'),32,{...params,N:+N}),expected)
 }

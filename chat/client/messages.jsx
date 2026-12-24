@@ -96,7 +96,7 @@ export function Composer({channel}){
  const s=useStore(),ref=useRef(),[text,setText]=useState(''),[pick,setPick]=useState(false),[menu,setMenu]=useState(null)
  useEffect(()=>{setText(drafts.get(channel.id)??'');setMenu(null);if(matchMedia('(hover:hover)').matches)ref.current?.focus()},[channel.id])
  useLayoutEffect(()=>{const t=ref.current;if(t){t.style.height='auto';t.style.height=Math.min(t.scrollHeight,240)+'px'}},[text])
- if(!can(channel,P.SEND))return <p class="readonly">You can read this channel but not send messages.</p>
+ if(!can(channel,P.SEND))return <p class="readonly">You can read this {channel.server?'channel':'conversation'} but not send messages.</p>
  const change=v=>{setText(v);drafts.set(channel.id,v)}
  const suggest=()=>{
   const t=ref.current,before=t.value.slice(0,t.selectionStart),m=/(?:^|\s)([@:])([\w.]*)$/.exec(before)

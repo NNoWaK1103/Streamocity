@@ -1,5 +1,7 @@
 import http from 'node:http'
+import {brotliCompressSync,constants} from 'node:zlib'
 import {readFileSync,existsSync,readdirSync,mkdtempSync,rmSync} from 'node:fs'
+import {createHash} from 'node:crypto'
 import {join,extname} from 'node:path'
 import {tmpdir} from 'node:os'
 import {open} from './db.js'
@@ -27,7 +29,10 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
  const uploads=attachments(ctx,{dir:filesDir??temporary,maxFile,quota})
  search(ctx)
  const files=new Map()
- if(publicDir&&existsSync(publicDir))for(const f of readdirSync(publicDir))if(types[extname(f)])files.set('/'+f,[types[extname(f)],readFileSync(join(publicDir,f))])
+ if(publicDir&&existsSync(publicDir))for(const f of readdirSync(publicDir))if(types[extname(f)]){
+  const body=readFileSync(join(publicDir,f)),type=types[extname(f)]
+  files.set('/'+f,[type,body,/^(text|application|image.svg)/.test(type)?brotliCompressSync(body,{params:{[constants.BROTLI_PARAM_QUALITY]:9}}):undefined,'"'+createHash('sha256').update(body).digest('base64url').slice(0,24)+'"'])
+ }
  // Without a configured origin only loopback names are served, which defeats DNS rebinding.
  const goodHost=req=>{const host=req.headers.host??'';return allowed?host===allowed.host:/^(localhost|127[.]0[.]0[.]1|\[::1\])(:\d+)?$/.test(host)}
  const secure=allowed?.protocol==='https:'
@@ -36,7 +41,7 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
  const address=req=>trustProxy&&req.headers['x-forwarded-for']?.split(',').at(-1).trim()||req.socket.remoteAddress
  const headers={'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Resource-Policy':'same-origin',
   'Permissions-Policy':'camera=(self),microphone=(self),display-capture=(self),geolocation=()',
-  'Content-Security-Policy':"default-src 'self';img-src 'self' blob: data:;media-src 'self' blob:;style-src 'self' 'unsafe-inline';connect-src 'self' ws: wss:;object-src 'none';base-uri 'none';frame-ancestors 'none';form-action 'self'",
+  'Content-Security-Policy':"default-src 'self';img-src 'self' blob: data:;media-src 'self' blob:;style-src 'self' 'unsafe-inline';connect-src 'self';object-src 'none';base-uri 'none';frame-ancestors 'none';form-action 'self'",
   ...(secure?{'Strict-Transport-Security':'max-age=31536000'}:{})}
  async function json(req){
   need((req.headers['content-type']??'').startsWith('application/json'),415,'Send JSON')
@@ -65,7 +70,11 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
    const page=url.pathname==='/'||/^[/]invite[/][\w-]+$/.test(url.pathname)
    const file=files.get(page?'/index.html':url.pathname)
    need(file,404,'Not found')
-   res.writeHead(200,{'Content-Type':file[0],'Cache-Control':'no-cache'}).end(req.method==='HEAD'?undefined:file[1])
+   const h={'Content-Type':file[0],'Cache-Control':'no-cache',ETag:file[3],Vary:'Accept-Encoding'}
+   // Unchanged files cost one small round trip instead of a download.
+   if(req.headers['if-none-match']===file[3])return res.writeHead(304,h).end()
+   const small=file[2]&&/\bbr\b/.test(req.headers['accept-encoding']??'')
+   res.writeHead(200,{...h,...(small?{'Content-Encoding':'br'}:{})}).end(req.method==='HEAD'?undefined:small?file[2]:file[1])
   }catch(e){
    if(!(e instanceof Fail)&&!e.quiet)log(e)
    if(res.headersSent)return res.destroy()

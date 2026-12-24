@@ -2,7 +2,7 @@ import {need} from './errors.js'
 export const P={VIEW:1,SEND:2,MANAGE_MESSAGES:4,MANAGE_CHANNELS:8,MANAGE_SERVER:16,MANAGE_ROLES:32,KICK:64,BAN:128,INVITE:256,CONNECT:512,STREAM:1024,MENTION_ALL:2048,ADMIN:4096,ATTACH:8192}
 export const ALL=Object.values(P).reduce((a,b)=>a|b,0)
 export const DEFAULT=P.VIEW|P.SEND|P.INVITE|P.CONNECT|P.STREAM|P.ATTACH
-const DM=P.VIEW|P.SEND|P.CONNECT|P.STREAM|P.ATTACH
+const DIRECT=P.VIEW|P.SEND|P.CONNECT|P.STREAM|P.ATTACH
 export function permissions(db){
  const cache=new Map()
  const memo=(key,fn)=>{let v=cache.get(key);if(v===undefined){if(cache.size>50000)cache.clear();cache.set(key,v=fn())}return v}
@@ -15,9 +15,14 @@ export function permissions(db){
   return bits&P.ADMIN?ALL:bits
  })
  const inChannel=(user,channel)=>memo(`c${user}:${channel}`,()=>{
-  const c=db.get('select id,server_id from channels where id=?',channel)
+  const c=db.get('select id,server_id,kind from channels where id=?',channel)
   if(!c)return 0
-  if(!c.server_id)return db.get('select 1 from recipients where channel_id=? and user_id=?',channel,user)?DM:0
+  if(!c.server_id){
+   if(!db.get('select 1 from recipients where channel_id=? and user_id=?',channel,user))return 0
+   // A block in either direction leaves the history readable and stops everything else.
+   const blocked=c.kind==='dm'&&db.get("select 1 from recipients r join relations x on x.kind='block' and ((x.user_id=?1 and x.other_id=r.user_id) or (x.user_id=r.user_id and x.other_id=?1)) where r.channel_id=?2 and r.user_id<>?1",user,channel)
+   return blocked?P.VIEW:DIRECT
+  }
   const base=inServer(user,c.server_id)
   if(!base||base===ALL)return base
   const mine=new Map(roleIds(user,c.server_id).map(r=>[r.id,r]))
@@ -32,7 +37,7 @@ export function permissions(db){
   return bits&P.VIEW?bits:0
  })
  return {
-  clear:()=>cache.clear(),server:inServer,channel:inChannel,
+  clear:()=>cache.clear(),memo,server:inServer,channel:inChannel,
   // Highest role position. Owners outrank everyone.
   rank:(user,server)=>db.get('select 1 from servers where id=? and owner_id=?',server,user)?Infinity:Math.max(0,...roleIds(user,server).map(r=>r.position)),
   needServer(user,server,bit){const b=inServer(user,server);need(b,404,'Server not found');need((b&bit)===bit,403,'You do not have permission to do that');return b},

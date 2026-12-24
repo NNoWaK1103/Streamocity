@@ -14,6 +14,7 @@ run('friend requests, acceptance and blocking',async s=>{
  ok(await b.call('PUT','/blocks/'+a.id,{}));assert.equal(kind(a,b),undefined);assert.equal(kind(b,a),'block')
  assert.equal((await a.call('POST',`/channels/${dm}/messages`,{content:'hi'})).status,403)
  assert.equal(ok(await a.call('POST','/friends',{username:'bob'})).state,'out');assert.equal(kind(a,b),undefined)
+ assert.equal((await a.call('POST',`/channels/${dm}/typing`,{})).status,403)
  ok(await b.call('DELETE','/blocks/'+a.id));ok(await a.call('POST',`/channels/${dm}/messages`,{content:'hi'}))
 })
 run('direct messages are private and reused',async s=>{

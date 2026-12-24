@@ -23,6 +23,7 @@ export function files(ctx,{dir,maxFile=25*1024*1024,quota=2*1024*1024*1024}){
  const {db,perms,limits}=ctx,path=id=>join(dir,id),busy=new Map()
  mkdirSync(dir,{recursive:true,mode:0o700})
  const erase=ids=>{for(const {id} of ids)unlink(path(id)).catch(()=>{})}
+ ctx.eraseFiles=erase
  async function receive(req,user,max){
   const claimed=Number(req.headers['content-length'])
   need(claimed>0,411,'The file is empty');need(claimed<=max,413,`Files can be at most ${Math.round(max/1048576)} MB`)
