@@ -15,15 +15,15 @@ test('a device allowed after leaving the call is switched off, and never reaches
    const A=AudioContext;window.AudioContext=class extends A{constructor(...a){super(...a);contexts.push(this)}}
    window.live=()=>[streams.flatMap(x=>x.getTracks()).filter(t=>t.readyState==='live').map(t=>t.kind).sort().join(),contexts.filter(x=>x.state!=='closed').length].join('|')
   })
-  await p.goto(s.base);const lounge=p.getByRole('button',{name:'Lounge',exact:true}),second=p.getByRole('button',{name:'Second',exact:true}),leave=()=>p.getByRole('button',{name:/^Leave/}).first().click(),asks=n=>p.waitForFunction(n=>asked.length===n,n),allow=i=>p.evaluate(async i=>{asked[i]();await new Promise(r=>setTimeout(r,500))},i),live=()=>p.evaluate(()=>live()),connected=()=>p.getByText('Voice connected').waitFor()
+  await p.goto(s.base);const lounge=p.getByRole('button',{name:'Lounge',exact:true}),second=p.getByRole('button',{name:'Second',exact:true}),leave=()=>p.getByRole('button',{name:/^Leave/}).first().click(),asks=n=>p.waitForFunction(n=>asked.length===n,n),allow=i=>p.evaluate(async i=>{const n=streams.length;asked[i]();while(streams.length===n)await new Promise(r=>setTimeout(r,20));await new Promise(r=>setTimeout(r,400))},i),live=()=>p.evaluate(()=>live()),connected=name=>p.getByRole('button',{name:new RegExp('^Voice connected ?'+name)}).waitFor()
   // Left while the question was open.
   await lounge.click();await asks(1);await leave();await allow(0);assert.equal(await live(),'|0');assert.equal(await p.getByText('Voice connected').count(),0)
   // Left and joined another call. The late answer to the first question changes nothing.
-  await lounge.click();await asks(2);await second.click();await asks(3);await allow(2);await connected();assert.equal(await live(),'audio|1');await allow(1);assert.equal(await live(),'audio|1');assert.equal(await p.evaluate(()=>streams.at(-1).getTracks()[0].readyState),'ended')
+  await lounge.click();await asks(2);await second.click();await asks(3);await allow(2);await connected('Second');assert.equal(await live(),'audio|1');await allow(1);assert.equal(await live(),'audio|1');assert.equal(await p.evaluate(()=>streams.at(-1).getTracks()[0].readyState),'ended')
   // A screen and a camera chosen for this call must not appear in the next one.
-  await p.getByRole('button',{name:/^Share (your )?screen/}).first().click();const go=p.getByRole('dialog').getByRole('button',{name:/share|start/i}).last();if(await go.count())await go.click();await asks(4);await p.keyboard.press('Escape');await p.getByRole('dialog').waitFor({state:'detached'})
-  await p.evaluate(()=>{window.hold=false});await lounge.click();await connected();await allow(3);assert.equal(await live(),'audio|1','the screen was not shared with the other call');assert.equal(await p.getByRole('button',{name:/stop shar/i}).count(),0)
-  await p.evaluate(()=>{window.hold=true});await p.getByRole('button',{name:/camera/i}).first().click();await asks(5);await p.evaluate(()=>{window.hold=false});await second.click();await connected();await allow(4);assert.equal(await live(),'audio|1')
+  await p.getByRole('button',{name:/^Share (your )?screen/}).first().click();await p.getByRole('dialog').getByRole('button',{name:/share|start/i}).last().click();await asks(4);await p.keyboard.press('Escape');await p.getByRole('dialog').waitFor({state:'detached'})
+  await p.evaluate(()=>{window.hold=false});await lounge.click();await connected('Lounge');await allow(3);assert.equal(await live(),'audio|1','the screen was not shared with the other call');assert.equal(await p.getByRole('button',{name:/stop shar/i}).count(),0)
+  await p.evaluate(()=>{window.hold=true});await p.getByRole('button',{name:/camera/i}).first().click();await asks(5);await p.evaluate(()=>{window.hold=false});await second.click();await connected('Second');await allow(4);assert.equal(await live(),'audio|1')
   // The ordinary way still works.
   await p.getByRole('button',{name:/camera/i}).first().click();await p.waitForFunction(()=>live()==='audio,video|1');await leave();await p.waitForFunction(()=>live()==='|0')
   assert.deepEqual(problems,[]);assert.deepEqual(s.errors,[])
