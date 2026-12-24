@@ -5,7 +5,8 @@ import {createApp} from './app.js'
 import {open} from './db.js'
 import {hashPassword} from './auth.js'
 import {stunServer} from './stun.js'
-const {PORT=4790,HOST='127.0.0.1',ORIGIN,DATA='chat-data',OPEN_REGISTRATION,TRUST_PROXY,ICE_SERVERS,TURN_URLS,TURN_SECRET,STUN_PORT=ORIGIN?'3478':'0',VOICE_LIMIT='10',MAX_UPLOAD_MB='25',USER_QUOTA_MB='2048'}=process.env
+import {backup,daily} from './backup.js'
+const {PORT=4790,HOST='127.0.0.1',ORIGIN,DATA='chat-data',OPEN_REGISTRATION,TRUST_PROXY,ICE_SERVERS,TURN_URLS,TURN_SECRET,STUN_PORT=ORIGIN?'3478':'0',VOICE_LIMIT='10',MAX_UPLOAD_MB='25',USER_QUOTA_MB='2048',BACKUP_DIR,BACKUP_KEEP='7'}=process.env
 // Run on the server computer: node chat/host.cjs reset-password NAME
 async function resetPassword(name){
  const path=join(DATA,'chat.db')
@@ -18,7 +19,15 @@ async function resetPassword(name){
   console.log(`Temporary password for ${name}: ${password}\nAsk them to sign in and change it. Restart the server to disconnect devices that are still online.`)
  }finally{db.close()}
 }
+// Run on the server computer, also while the server is running: node chat/host.cjs backup FOLDER
+async function runBackup(arg){
+ const auto=arg==='--auto',dir=auto?BACKUP_DIR:arg||BACKUP_DIR
+ if(!dir)throw Error('Give a folder for the backup, or set BACKUP_DIR')
+ const keep=Math.max(1,Math.trunc(+BACKUP_KEEP)||7),r=await backup(DATA,dir,auto?{kind:'auto',keep}:{})
+ console.log(`Backed up to ${r.path} with ${r.files} files${r.missing?`. ${r.missing} files were missing or deleted meanwhile`:''}`)
+}
 async function main(){
+ if(process.argv[2]==='backup')return runBackup(process.argv[3])
  if(process.argv[2]==='reset-password')return resetPassword(process.argv[3])
  if(!ORIGIN&&!['127.0.0.1','localhost','::1'].includes(HOST)){
   console.error('Set ORIGIN to the public address (for example https://chat.example.com) before listening on '+HOST)
@@ -34,6 +43,7 @@ async function main(){
  const app=createApp({filesDir:join(DATA,'files'),maxFile:+MAX_UPLOAD_MB*1048576,quota:+USER_QUOTA_MB*1048576,database:join(DATA,'chat.db'),origin:ORIGIN,open:OPEN_REGISTRATION==='1',trustProxy:TRUST_PROXY==='1',voice:{ice,limit:+VOICE_LIMIT,turn:TURN_URLS?{urls:TURN_URLS.split(','),secret:TURN_SECRET}:undefined},publicDir:process.env.PUBLIC_DIR||'chat/public'})
  const port=await app.listen(+PORT,HOST)
  console.log('OpenStream Chat is ready at '+(ORIGIN||'http://127.0.0.1:'+port))
+ if(BACKUP_DIR)daily(BACKUP_DIR)
  for(const s of ['SIGINT','SIGTERM'])process.once(s,()=>(stun?.close(),app).close().then(()=>process.exit(0)))
 }
 main().catch(e=>{console.error(e.code==='EADDRINUSE'?`Port ${PORT} is already in use. OpenStream Chat may already be running.`:e);process.exit(1)})

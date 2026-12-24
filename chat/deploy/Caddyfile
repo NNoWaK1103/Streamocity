@@ -1,0 +1,6 @@
+{
+	admin off
+}
+{$DOMAIN} {
+	reverse_proxy 127.0.0.1:4790
+}
