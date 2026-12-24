@@ -1,0 +1,76 @@
+import http from 'node:http'
+import {readFileSync,existsSync,readdirSync} from 'node:fs'
+import {join,extname} from 'node:path'
+import {open} from './db.js'
+import {permissions} from './perms.js'
+import {auth as makeAuth} from './auth.js'
+import {limiter} from './limits.js'
+import {gateway} from './gateway.js'
+import {build} from './api.js'
+import {Fail,need} from './errors.js'
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'}
+const COOKIE='openstream_session'
+export function createApp({database=':memory:',origin,open:openSignup=false,trustProxy=false,publicDir,log=console.error}={}){
+ const db=open(database),perms=permissions(db),auth=makeAuth(db),limits=limiter()
+ const allowed=origin?new URL(origin):undefined
+ const ctx=build({db,perms,auth,limits,config:{open:openSignup}})
+ ctx.gateway=gateway({db,perms,snapshot:ctx.snapshot})
+ const files=new Map()
+ if(publicDir&&existsSync(publicDir))for(const f of readdirSync(publicDir))if(types[extname(f)])files.set('/'+f,[types[extname(f)],readFileSync(join(publicDir,f))])
+ // Without a configured origin only loopback names are served, which defeats DNS rebinding.
+ const goodHost=req=>{const host=req.headers.host??'';return allowed?host===allowed.host:/^(localhost|127[.]0[.]0[.]1|\[::1\])(:\d+)?$/.test(host)}
+ const secure=allowed?.protocol==='https:'
+ const goodOrigin=req=>req.headers.origin===(secure?'https://':'http://')+req.headers.host
+ const cookie=req=>(req.headers.cookie??'').split(/;\s*/).find(c=>c.startsWith(COOKIE+'='))?.slice(COOKIE.length+1)
+ const address=req=>trustProxy&&req.headers['x-forwarded-for']?.split(',').at(-1).trim()||req.socket.remoteAddress
+ const headers={'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','X-Frame-Options':'DENY','Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Resource-Policy':'same-origin',
+  'Permissions-Policy':'camera=(self),microphone=(self),display-capture=(self),geolocation=()',
+  'Content-Security-Policy':"default-src 'self';img-src 'self' blob: data:;media-src 'self' blob:;style-src 'self' 'unsafe-inline';connect-src 'self' ws: wss:;object-src 'none';base-uri 'none';frame-ancestors 'none';form-action 'self'",
+  ...(secure?{'Strict-Transport-Security':'max-age=31536000'}:{})}
+ async function json(req){
+  need((req.headers['content-type']??'').startsWith('application/json'),415,'Send JSON')
+  const parts=[];let size=0
+  for await(const c of req){size+=c.length;need(size<=65536,413,'That is too large');parts.push(c)}
+  try{const v=JSON.parse(Buffer.concat(parts));need(v&&typeof v==='object'&&!Array.isArray(v),400,'Bad request');return v}
+  catch(e){throw e instanceof Fail?e:new Fail(400,'Bad request')}
+ }
+ ctx.raw=[] // Handlers that stream their own request or response body.
+ async function api(req,res,url){
+  const session=auth.session(cookie(req)),change=!['GET','HEAD'].includes(req.method)
+  if(change)need(goodOrigin(req),403,'Request came from another site')
+  const info={user:session?.user,session:session?.hash,ip:address(req),agent:req.headers['user-agent'],query:url.searchParams}
+  for(const h of ctx.raw)if(await h(req,res,url,info))return
+  const out=await ctx.handle(req.method,url.pathname,{...info,body:change&&(req.headers['content-length']>0||req.headers['transfer-encoding'])?await json(req):{}})
+  const extra={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'}
+  if(out.token!==undefined)extra['Set-Cookie']=`${COOKIE}=${out.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${out.token?2592000:0}${secure?'; Secure':''}`
+  res.writeHead(out.status??200,extra).end(JSON.stringify(out.body??out))
+ }
+ const server=http.createServer(async(req,res)=>{
+  for(const [k,v] of Object.entries(headers))res.setHeader(k,v)
+  try{
+   need(goodHost(req),421,'Unknown host')
+   const url=new URL(req.url,'http://localhost')
+   if(url.pathname.startsWith('/api/'))return await api(req,res,url)
+   need(['GET','HEAD'].includes(req.method),405,'Method not allowed')
+   const page=url.pathname==='/'||/^[/]invite[/][\w-]+$/.test(url.pathname)
+   const file=files.get(page?'/index.html':url.pathname)
+   need(file,404,'Not found')
+   res.writeHead(200,{'Content-Type':file[0],'Cache-Control':'no-cache'}).end(req.method==='HEAD'?undefined:file[1])
+  }catch(e){
+   if(!(e instanceof Fail))log(e)
+   if(res.headersSent)return res.destroy()
+   // Drop the connection when a body was left unread.
+   res.writeHead(e instanceof Fail?e.status:500,{'Content-Type':'application/json; charset=utf-8',...(req.complete?{}:{Connection:'close'})}).end(JSON.stringify({error:e instanceof Fail?e.message:'Something went wrong'}))
+  }
+ })
+ server.requestTimeout=120000
+ server.on('upgrade',(req,socket,head)=>{
+  socket.on('error',()=>socket.destroy())
+  const session=req.url==='/gateway'&&goodHost(req)&&goodOrigin(req)?auth.session(cookie(req)):undefined
+  if(!session)return socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
+  ctx.gateway.accept(req,socket,head,session)
+ })
+ return {server,ctx,db,
+  listen:(port=0,host='127.0.0.1')=>new Promise((ok,no)=>{server.once('error',no);server.listen(port,host,()=>ok(server.address().port))}),
+  close:()=>new Promise(ok=>{ctx.gateway.close();limits.stop();server.close(()=>{db.close();ok()});server.closeAllConnections()})}
+}
