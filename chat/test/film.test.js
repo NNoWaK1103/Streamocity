@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {chromium} from 'playwright'
 import {start} from './helpers.js'
+import {piece,order,enough,pace} from '../client/pieces.js'
 // A playable clip padded with an empty block, so it takes several pieces to send.
 function film(size){const clip=readFileSync('fixtures/clock.webm'),pad=Buffer.alloc(size);for(let i=0;i<size;i+=4)pad.writeUInt32LE(i*2654435761%4294967296,i);const head=Buffer.alloc(9);head[0]=0xec;head.writeUInt32BE(0x01000000,1);head.writeUInt32BE(size,5);return Buffer.concat([clip,head,pad])}
 test('a film goes from friend to friend, continues after a break, and stays for next time',{timeout:120000},async()=>{
@@ -32,8 +33,7 @@ test('a film goes from friend to friend, continues after a break, and stays for 
  }finally{rmSync(path,{force:true});await browser.close();await s.stop()}
 })
 test('sending gives way as soon as replies slow down',async()=>{
- // Only the arithmetic, taken out of the browser module.
- const src=readFileSync('chat/client/film.js','utf8').match(/export function pace[^]*?\n}\n/)[0].replace('export ',''),pace=Function('MB',src+';return pace')(1<<20),p=pace()
+ const p=pace()
  let now=0;const say=(n,ms,busy=true)=>{for(let i=0;i<n;i++)p.reply(ms,busy,now+=250)}
  say(12,20);const fast=p.rate;assert.ok(fast>5e6);p.reply(140,true,now+=250);const after=p.rate;assert.equal(after,fast/2);p.reply(300,true,now+100);assert.equal(p.rate,after,'an older question does not count twice')
  say(80,400);assert.equal(p.rate,30000);say(5,21,false);assert.equal(p.rate,30000,'an idle spell does not raise the speed');say(5,21);assert.ok(p.rate>40000)
@@ -53,7 +53,7 @@ test('starting another film ends the old transfer',{timeout:60000},async()=>{
  }finally{await browser.close();await s.stop()}
 })
 test('the end of a film goes first and every byte has one place',async()=>{
- const src=readFileSync('chat/client/film.js','utf8').match(/export const piece[^]*?\n\/\/ Sends faster/)[0].replaceAll('export ',''),{piece,order,enough}=Function('MB',src+'\nreturn {piece,order,enough}')(1<<20),MB=1<<20
+ const MB=1<<20
  for(const size of [1,MB-1,MB,MB+1,2*MB,2*MB+5,3*MB,7*MB+3,300*MB+9,5000*MB+1]){
   const o=order(size),step=piece(size);let at=0;const seen=new Set()
   for(const n of o.pieces){assert.equal(o.place(at),n*step,size+' '+n);seen.add(n);at+=Math.min(step,size-n*step)}
