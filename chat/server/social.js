@@ -92,7 +92,7 @@ export function social(ctx){
  }
  const grant=(user,server,old,next)=>need(!((old^next)&~perms.server(user,server)),403,'You cannot change permissions you do not have')
  const color=v=>{if(v==='')return v;need(typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v),400,'Color is not valid');return v.toLowerCase()}
- const done=server=>{perms.clear();ctx.joined(server);ctx.revoice?.(server);return {body:{}}}
+ const done=server=>{perms.clear();ctx.joined(server);return {body:{}}}
  route('POST','/servers/:server/roles',({user,p,body})=>{
   perms.needServer(user,p.server,P.MANAGE_ROLES)
   need(db.get('select count(*) n from roles where server_id=?',p.server).n<50,400,'A server can have at most 50 roles')

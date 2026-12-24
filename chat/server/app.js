@@ -7,15 +7,17 @@ import {auth as makeAuth} from './auth.js'
 import {limiter} from './limits.js'
 import {gateway} from './gateway.js'
 import {build} from './api.js'
+import {voice} from './voice.js'
 import {social} from './social.js'
 import {Fail,need} from './errors.js'
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'}
 const COOKIE='openstream_session'
-export function createApp({database=':memory:',origin,open:openSignup=false,trustProxy=false,publicDir,log=console.error}={}){
+export function createApp({database=':memory:',origin,open:openSignup=false,trustProxy=false,publicDir,voice:voiceOptions,log=console.error}={}){
  const db=open(database),perms=permissions(db),auth=makeAuth(db),limits=limiter()
  const allowed=origin?new URL(origin):undefined
  const ctx=build({db,perms,auth,limits,config:{open:openSignup}})
- ctx.gateway=gateway({db,perms,snapshot:ctx.snapshot})
+ const calls=voice(ctx,voiceOptions)
+ ctx.gateway=gateway({db,perms,snapshot:ctx.snapshot,onMessage:calls.onMessage,onOffline:calls.onOffline,beforeSync:calls.sweep})
  social(ctx)
  const files=new Map()
  if(publicDir&&existsSync(publicDir))for(const f of readdirSync(publicDir))if(types[extname(f)])files.set('/'+f,[types[extname(f)],readFileSync(join(publicDir,f))])

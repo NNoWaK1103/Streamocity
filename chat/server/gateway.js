@@ -1,6 +1,6 @@
 import {WebSocketServer} from 'ws'
 import {P} from './perms.js'
-export function gateway({db,perms,snapshot,onMessage,onOffline}){
+export function gateway({db,perms,snapshot,onMessage,onOffline,beforeSync}){
  const wss=new WebSocketServer({noServer:true,maxPayload:128*1024}),users=new Map()
  let closed=false
  const online=user=>users.has(user)
@@ -16,11 +16,11 @@ export function gateway({db,perms,snapshot,onMessage,onOffline}){
  const audience=channel=>[...users.keys()].filter(u=>perms.channel(u,channel)&P.VIEW)
  const peersOf=user=>db.all('select distinct b.user_id id from members a join members b on a.server_id=b.server_id where a.user_id=?1 union select b.user_id from recipients a join recipients b on a.channel_id=b.channel_id where a.user_id=?1 union select other_id from relations where user_id=?1 and kind=\'friend\'',user).map(r=>r.id)
  const api={
-  wss,online,toUsers,audience,membersOf,peersOf,
+  wss,online,connections:user=>[...users.get(user)??[]],toUsers,audience,membersOf,peersOf,
   toChannel:(channel,type,data)=>toUsers(audience(channel),type,data),
   toServer:(server,type,data)=>toUsers(membersOf(server),type,data),
   // Structure changed: each person gets a fresh view limited to what they may see.
-  resync(ids){for(const id of new Set(ids)){const set=users.get(id);if(set?.size){const body=raw('sync',snapshot(id));for(const c of set)push(c,body)}}},
+  resync(ids){beforeSync?.();for(const id of new Set(ids)){const set=users.get(id);if(set?.size){const body=raw('sync',snapshot(id));for(const c of set)push(c,body)}}},
   drop(user,hash){for(const c of [...users.get(user)??[]])if(!hash||c.session===hash)c.close(4001,'Signed out')},
   accept(req,socket,head,session){
    wss.handleUpgrade(req,socket,head,c=>{
