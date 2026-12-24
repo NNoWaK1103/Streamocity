@@ -24,17 +24,19 @@ const Message=memo(function Message({m,joined,editing,author,color,manage,write,
   {joined?<time class="stamp" title={full(m.time)}>{time(m.time)}</time>:<button type="button" class="face" aria-label={`Profile of ${author}`} onClick={()=>slots.profile?.(m.author,sid)}><Avatar id={m.author}/></button>}
   <div class="content">
    {!joined&&<div class="head"><b style={color?{color}:undefined}>{author}</b><time title={full(m.time)}>{when(m.time)}</time>{m.pinned&&<Icon name="pin"/>}</div>}
+   {m.forward&&<small class="forwarded"><Icon name="forward"/> Forwarded from {m.forward}</small>}
    {editing?<EditBox m={m}/>:m.content&&<Rich text={m.content}/>}
    {m.edited&&!editing&&<small class="edited" title={full(m.edited)}>edited</small>}
    {extras.body.map((Part,i)=><Part key={i} m={m}/>)}
    {!!m.reactions.length&&<div class="reactions">{m.reactions.map(r=><button type="button" key={r.emoji} class={r.mine?'mine':''} aria-pressed={r.mine} aria-label={`${r.emoji} ${r.count}`} disabled={!write} onClick={()=>react(m,r.emoji,r.mine)}>{r.emoji} <span>{r.count}</span></button>)}</div>}
   </div>
   <div class="actions" role="group" aria-label="Message actions">
-   {write&&quick.slice(0,3).map(e=><button type="button" class="icon-button" key={e} aria-label={'React '+e} onClick={()=>react(m,e,m.reactions.find(r=>r.emoji===e)?.mine)}>{e}</button>)}
+   {write&&quick.slice(0,3).map(e=><button type="button" class="icon-button quick" key={e} aria-label={'React '+e} onClick={()=>react(m,e,m.reactions.find(r=>r.emoji===e)?.mine)}>{e}</button>)}
    {write&&<IconButton icon="smile" label="Add reaction" onClick={()=>setPicking(!picking)}/>}
    {write&&<IconButton icon="reply" label="Reply" onClick={()=>{set({reply:m});document.querySelector('.composer textarea')?.focus()}}/>}
    {write&&sid&&!inThread&&!m.thread&&<IconButton icon="thread" label="Start thread" onClick={()=>slots.startThread(m)}/>}
-   {mine&&write&&!m.poll&&<IconButton icon="edit" label="Edit" onClick={()=>set({editing:m.id})}/>}
+   {slots.messageAction.map((X,i)=><X key={i} m={m}/>)}
+   {mine&&write&&!m.poll&&!m.forward&&<IconButton icon="edit" label="Edit" onClick={()=>set({editing:m.id})}/>}
    {manage&&<IconButton icon="pin" label={m.pinned?'Unpin':'Pin'} onClick={()=>attempt('PUT',`/messages/${m.id}/pin`,{pinned:!m.pinned})}/>}
    {(mine||manage==='all')&&<IconButton icon="trash" label="Delete" class="red" onClick={()=>removeMessage(m)}/>}
   </div>
@@ -127,7 +129,7 @@ export function Composer({channel}){
   }
   if(e.key==='Enter'&&!e.shiftKey&&matchMedia('(hover:hover)').matches){e.preventDefault();submit()}
   else if(e.key==='Escape'&&s.reply)set({reply:null})
-  else if(e.key==='ArrowUp'&&!text){const mine=s.messages.get(channel.id)?.list.findLast(m=>m.author===s.me&&!m.poll);if(mine){e.preventDefault();set({editing:mine.id})}}
+  else if(e.key==='ArrowUp'&&!text){const mine=s.messages.get(channel.id)?.list.findLast(m=>m.author===s.me&&!m.poll&&!m.forward);if(mine){e.preventDefault();set({editing:mine.id})}}
  }
  const slow=(channel.thread?s.channels.get(channel.parent):channel)?.slow>0&&!can(channel,P.MANAGE_MESSAGES)&&!can(channel,P.MANAGE_CHANNELS)
  return <div class="composer">

@@ -79,7 +79,7 @@ export function build({db,perms,auth,limits,config}){
   // A thread shares the pace of its channel. Moderators are not slowed down.
   const slow=db.get('select coalesce(p.slow,c.slow) n from channels c left join channels p on c.thread_of is not null and p.id=c.parent_id where c.id=?',channel).n
   if(slow&&!(bits&(P.MANAGE_MESSAGES|P.MANAGE_CHANNELS)))limits.take(`slow:${user}:${channel}`,1,slow,n=>`Slow mode is on. Wait ${n<60?n+(n===1?' second':' seconds'):Math.ceil(n/60)+(n<=60?' minute':' minutes')}.`)
-  const id=db.id(),targets=mentioned(content,channel,user)
+  const id=db.id(),targets=body.forward===undefined?mentioned(content,channel,user):[]
   db.tx(()=>{
    db.run('insert into messages(id,channel_id,author_id,content,reply_to,nonce) values(?,?,?,?,?,?)',id,channel,user,content,body.reply??null,nonce)
    for(const t of targets)db.run('insert into mentions(message_id,user_id,channel_id) values(?,?,?)',id,t,channel)
@@ -278,6 +278,7 @@ export function build({db,perms,auth,limits,config}){
   const m=visibleMessage(user,p.message,P.SEND)
   need(m.author_id===user,403,'You can only edit your own messages')
   need(!db.get('select 1 from polls where message_id=?',m.id),400,'A poll cannot be edited, because people may have voted')
+  need(!db.get('select 1 from forwards where message_id=?',m.id),400,'A forwarded message cannot be edited')
   db.run('update messages set content=?,edited=? where id=?',text(body.content,'Message',{max:4000}),Date.now(),m.id)
   const now=message(m.id)
   ctx.gateway.toChannel(m.channel_id,'edit',{id:m.id,channel:m.channel_id,content:now.content,edited:now.edited})

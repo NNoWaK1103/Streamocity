@@ -44,6 +44,7 @@ export function push(ctx,{contact,allow,log=console.error}={}){
   const data=Buffer.from(JSON.stringify(message));for(const sub of db.all('select endpoint,p256dh,auth from push where user_id=?',user))if(queue.length<5000)queue.push({sub,data,ttl})
   pump()
  }
+ ctx.pushTo=send
  const names=id=>ctx.getUser(id).display,clip=s=>[...s.replace(/\|\|[^]*?\|\|/g,'[spoiler]')].slice(0,180).join('')
  const wanting=channel=>{const c=db.get('select id,server_id,parent_id,thread_of,name from channels where id=?',channel);return {c,people:db.all(`select distinct user_id id from push where user_id in(select user_id from ${c.server_id?'members where server_id':'recipients where channel_id'}=?)`,c.server_id??c.id).map(r=>r.id).filter(u=>ctx.perms.channel(u,channel)&1)}}
  const ignores=(user,other)=>db.get("select 1 from relations where user_id=? and other_id=? and kind='block'",user,other)

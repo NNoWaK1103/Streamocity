@@ -52,6 +52,10 @@ alter table channels add column slow integer not null default 0;
 `,`
 create table polls(message_id integer primary key references messages on delete cascade,options text not null,multi integer not null,closes integer not null);
 create table votes(message_id integer not null references polls on delete cascade,user_id integer not null references users on delete cascade,option integer not null,primary key(message_id,user_id,option)) without rowid;create index votes_user on votes(user_id);
+`,`
+create table events(id integer primary key,server_id integer not null references servers on delete cascade,created_by integer not null references users,name text not null,details text not null,place integer references channels on delete set null,starts integer not null,told integer not null default 0);create index events_server on events(server_id,starts);create index events_told on events(told,starts);
+create table going(event_id integer not null references events on delete cascade,user_id integer not null references users on delete cascade,primary key(event_id,user_id)) without rowid;create index going_user on going(user_id);
+create table forwards(message_id integer primary key references messages on delete cascade,author_id integer not null references users);
 `]
 export function open(path){
  const db=new DatabaseSync(path)

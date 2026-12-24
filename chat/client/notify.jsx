@@ -25,6 +25,7 @@ hooks.message.push((m,c,mentioned)=>{
  show(c.server?`${nameOf(m.author)} in #${c.name}`:nameOf(m.author),(m.content||'Sent a file').replace(/\|\|[^]*?\|\|/g,'[spoiler]').slice(0,180),c.id)
 })
 hooks.ring=[(c,user)=>{if(state.status==='dnd'||muted(c)||state.relations?.get(user)==='block')return;if(settings().sound)chime([523,659,784,659,784]);show(nameOf(user),'Incoming call',c.id)}]
+export const alertUser=(title,body,channel)=>{if(state.status==='dnd')return;if(settings().sound)chime([523,659,784]);show(title,body,channel)}
 const until=t=>new Date(t).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'})
 function Choice({scope,channel,done}){
  const s=useStore(),n=s.notify[scope],on=n&&(!n.until||n.until>Date.now())?n:undefined,[level,setLevel]=useState(on?.level??'default')
