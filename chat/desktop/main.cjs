@@ -26,18 +26,20 @@ function guard(ses){
 // The system sometimes reports nothing for a moment, so an empty answer is worth asking again.
 async function look(){
  for(let i=0;;i++){
-  const found=await desktopCapturer.getSources({types:['screen','window'],thumbnailSize:{width:320,height:180}}).catch(()=>[])
+  const list=desktopCapturer.getSources({types:['screen','window'],thumbnailSize:{width:320,height:180}}),late=new Promise(r=>setTimeout(r,8000,[]))
+  const found=await Promise.race([list.catch(()=>[]),late])
   if(found.length||i===4)return found
   await new Promise(r=>setTimeout(r,300))
  }
 }
 async function choose(audio){
- let sources=await look()
+ // The window opens first, because listing every screen can take seconds on a slow computer.
+ let sources=[]
  return new Promise(ok=>{
   const w=new BrowserWindow({parent:win,modal:true,width:760,height:560,title:'Choose what to share',backgroundColor:'#111a29',autoHideMenuBar:true,webPreferences:{preload:join(__dirname,'preload.cjs'),sandbox:true,contextIsolation:true}})
   let answer=null
   const mine=e=>e.sender===w.webContents&&e.senderFrame.url.startsWith(page('picker.html'))
-  ipcMain.handle('sources',async(e,again)=>{if(!mine(e))return null;if(again)sources=await look();return {audio:audio&&process.platform==='win32',list:sources.map(s=>({id:s.id,name:s.name,image:s.thumbnail.isEmpty()?'':s.thumbnail.toDataURL()}))}})
+  ipcMain.handle('sources',async e=>{if(!mine(e))return null;sources=await look();return {audio:audio&&process.platform==='win32',list:sources.map(s=>({id:s.id,name:s.name,image:s.thumbnail.isEmpty()?'':s.thumbnail.toDataURL()}))}})
   ipcMain.handle('pick',(e,id,sound)=>{if(!mine(e))return;const source=sources.find(s=>s.id===id);answer=source?{source,audio:!!sound}:null;w.close()})
   w.on('closed',()=>{ipcMain.removeHandler('sources');ipcMain.removeHandler('pick');ok(answer)})
   w.loadFile('picker.html')
