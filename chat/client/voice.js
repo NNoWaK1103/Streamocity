@@ -33,12 +33,17 @@ export const passing=i=>[...outs.values()].filter(o=>o.from===i).length
 // --- Microphone
 export const ptt=()=>pref.get('ptt',{on:false,code:'Backquote'})
 function applyMic(){for(const t of voice.mic?.getAudioTracks()??[])t.enabled=!voice.muted&&!voice.deaf&&(!ptt().on||voice.talking)}
+// Joining and leaving start a new visit. A device that is allowed later belongs to the visit it was asked in.
+let visit=0,asks=0
+const release=stream=>stream.getTracks().forEach(t=>t.stop())
 export async function openMic(){
+ const at=visit,ask=++asks
  const p=pref.get('audio',{}),clean=p.clean!==false
  const next=await navigator.mediaDevices.getUserMedia({audio:{deviceId:p.input?{ideal:p.input}:undefined,echoCancellation:true,noiseSuppression:clean,autoGainControl:clean,channelCount:1}})
+ if(at!==visit||ask!==asks)return release(next)
  const old=voice.mic;voice.mic=next;applyMic();old?.getTracks().forEach(t=>t.stop())
  for(const l of mesh.values())await l.pc.getSenders()[0]?.replaceTrack(next.getAudioTracks()[0])
- startMeter()
+ if(voice.mic===next)startMeter()
 }
 function startMeter(){
  meter?.close().catch(()=>{});meter=null
@@ -226,11 +231,11 @@ async function onStream(from,d){
  i.quality=quality(d.quality);if(d.plan?.choice==='best'){/* Left out completely, or the sender could return to it later. */if(!await smooth('decodingInfo','AV1',i.quality))prefer(pc,['VP9'],'AV1')}else await planAnswer(pc,d.plan);await answer(pc,d.budget)
  reply(i,{description:pc.localDescription})
 }
-async function start(kind,stream,settings){
+async function start(kind,stream,settings,at){
  const track=stream.getVideoTracks()[0]
  try{track.contentHint=settings.hint??profiles[settings.bitrate]?.[0]??'';for(const a of stream.getAudioTracks())a.contentHint='music'}catch{}
  const probe=document.createElement('video');probe.muted=true;probe.srcObject=stream;await probe.play().catch(()=>{})
- if(!voice.channel){stream.getTracks().forEach(t=>t.stop());return}
+ if(at!==visit)return release(stream)
  probe.addEventListener('resize',()=>{for(const [k,o] of outs)if(k.endsWith(':'+kind))o.resize?.()})
  voice[kind]={stream,settings,probe};track.onended=()=>stopStream(kind)
  send('voice:state',flags());changed()
@@ -239,16 +244,16 @@ export async function shareScreen(preset,{codec,audio,adapt=true,once=false}){
  const p=presets.find(x=>x.id===preset)??presets[2]
  stopStream('screen')
  const size={width:{max:p.width},height:{max:p.height},frameRate:{max:p.fps}}
- const stream=await navigator.mediaDevices.getDisplayMedia({video:size,windowAudio:'window',systemAudio:'include',surfaceSwitching:'include',
+ const at=visit,stream=await navigator.mediaDevices.getDisplayMedia({video:size,windowAudio:'window',systemAudio:'include',surfaceSwitching:'include',
   audio:audio?{echoCancellation:false,noiseSuppression:false,autoGainControl:false,restrictOwnAudio:true,channelCount:{ideal:2},sampleRate:{ideal:48000}}:false})
  // Some browsers apply these limits only after capture begins.
  await stream.getVideoTracks()[0].applyConstraints(size).catch(()=>{})
- await start('screen',stream,{...p,codec:p.codec??codec,audio:audio||48000,adapt,once})
+ await start('screen',stream,{...p,codec:p.codec??codec,audio:audio||48000,adapt,once},at)
 }
 export async function shareCamera(){
  if(voice.camera)return stopStream('camera')
- const id=pref.get('audio',{}).camera
- await start('camera',await navigator.mediaDevices.getUserMedia({video:{deviceId:id?{ideal:id}:undefined,width:{ideal:CAMERA.width},height:{ideal:CAMERA.height},frameRate:{max:CAMERA.fps}}}),{...CAMERA,audio:48000})
+ const id=pref.get('audio',{}).camera,at=visit
+ await start('camera',await navigator.mediaDevices.getUserMedia({video:{deviceId:id?{ideal:id}:undefined,width:{ideal:CAMERA.width},height:{ideal:CAMERA.height},frameRate:{max:CAMERA.fps}}}),{...CAMERA,audio:48000},at)
 }
 export function stopStream(kind){
  const s=voice[kind];if(!s)return
@@ -290,17 +295,17 @@ async function measure(){
 export async function join(channel){
  if(voice.channel===channel&&voice.phase)return
  if(voice.channel)leave()
- voice.channel=channel;voice.phase='joining';changed()
+ const at=++visit;voice.channel=channel;voice.phase='joining';changed()
  if(!navigator.mediaDevices){voice.muted=true;toast('Browsers only allow microphones on HTTPS or localhost')}
- else if(!voice.mic)try{await openMic()}catch(e){toast(e.name==='NotFoundError'?'No microphone found. You can still listen.':'Microphone blocked. You can still listen.')}
- if(voice.channel!==channel){return}
+ else if(!voice.mic)try{await openMic()}catch(e){if(at===visit)toast(e.name==='NotFoundError'?'No microphone found. You can still listen.':'Microphone blocked. You can still listen.')}
+ if(at!==visit)return
  send('voice:join',{channel,...flags()})
  clearInterval(loop);loop=setInterval(tick,150);globalThis.OpenStreamApp?.call?.(true)
 }
 function teardown(){for(const p of [...mesh.keys()])cut(p);for(const k of [...outs.keys()])closeOut(k);for(const k of [...voice.ins.keys()])closeIn(k)}
 export function leave(quiet){
  if(!quiet)send('voice:leave',{})
- voice.channel=0;voice.phase='';voice.self='';voice.upload=voice.sentAt=undefined;teardown();stopStream('screen');stopStream('camera');wanted.clear()
+ visit++;voice.channel=0;voice.phase='';voice.self='';voice.upload=voice.sentAt=undefined;teardown();stopStream('screen');stopStream('camera');wanted.clear()
  hooks.event.party?.({party:null,now:Date.now()});voice.mic?.getTracks().forEach(t=>t.stop());voice.mic=null;meter?.close().catch(()=>{});meter=null;clearInterval(loop);globalThis.OpenStreamApp?.call?.(false);voice.speaking=new Set();changed()
 }
 export function setMuted(on){voice.muted=on;if(!on)voice.deaf=false;pref.set('muted',on);refresh()}
