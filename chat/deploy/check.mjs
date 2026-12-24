@@ -7,7 +7,9 @@ const base='https://localhost',compose=(...a)=>execFileSync('docker',['compose',
 let cookie=''
 const call=async(method,path,body)=>{const r=await fetch(base+'/api'+path,{method,headers:{origin:base,cookie,...(body?{'content-type':'application/json'}:{})},body:body&&JSON.stringify(body)}),c=r.headers.get('set-cookie');if(c){assert.match(c,/Secure/);cookie=c.split(';')[0]}assert.ok(r.ok,path+' '+r.status);return r.json()}
 assert.equal((await call('GET','/setup')).first,true)
-await call('POST','/register',{username:'owner',password:'correct horse owner'});await call('POST','/servers',{name:'Home'})
+assert.equal((await fetch(base+'/api/register',{method:'POST',headers:{origin:base,'content-type':'application/json'},body:JSON.stringify({username:'stranger',password:'correct horse stranger'})})).status,403)
+const setup=/Setup code for the first one: (\S+)/.exec(compose('logs','--no-log-prefix','chat'))[1]
+await call('POST','/register',{username:'owner',password:'correct horse owner',setup});await call('POST','/servers',{name:'Home'})
 const ws=new WebSocket('wss://localhost/gateway',{origin:base,headers:{cookie}}),got=type=>new Promise((ok,no)=>{const t=setTimeout(()=>no(Error('No '+type)),5000);ws.on('message',d=>{const m=JSON.parse(d);if(m.type===type){clearTimeout(t);ok(m.data)}})})
 const ready=await got('ready'),lounge=ready.channels.find(c=>c.kind==='voice'),joined=got('voice:ready');ws.send(JSON.stringify({type:'voice:join',data:{channel:lounge.id}}))
 const {ice}=await joined,turn=ice.filter(s=>s.credential);assert.equal(turn.length,1);ws.close()

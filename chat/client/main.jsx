@@ -2,7 +2,7 @@ import {render} from 'preact'
 import {useEffect,useState} from 'preact/hooks'
 import {attempt,boot,call,open,openServer} from './api.js'
 import {state,set,useStore,pref,toast} from './store.js'
-import {Auth,inviteCode} from './auth.jsx'
+import {Auth,Leaving,inviteCode} from './auth.jsx'
 import {Avatar,Icon,IconButton,Toast,initials,nameOf} from './ui.jsx'
 import {Composer,Messages,Typing} from './messages.jsx'
 import {AddChannel,AddServer,ChannelSettings,Invite,Pins,ServerSettings,UserSettings,applyTheme} from './dialogs.jsx'
@@ -70,6 +70,7 @@ function App(){
   document.title=(n?`(${n}) `:'')+(c?channelTitle(c)+' · ':'')+'OpenStream Chat'
  })
  useEffect(()=>{const code=inviteCode();if(s.phase==='app'&&code){history.replaceState(null,'','/');call('POST','/invites/'+code,{}).then(r=>setTimeout(()=>openServer(r.server),200),e=>toast(e.message))}},[s.phase])
+ if(s.phase==='leaving')return <><Leaving/><Toast/></>
  if(s.phase==='loading')return <main class="auth"><p class="dim">Connecting…</p></main>
  return <>{s.phase==='auth'?s.setup?<Auth/>:<main class="auth"><p class="dim">Loading…</p></main>:<div class={'app '+s.drawer}>{!s.connected&&<p class="offline" role="status">Connection lost. Reconnecting…</p>}<Rail/><Channels/><Main/>{s.drawer&&<button type="button" class="shade" aria-label="Close panel" onClick={()=>set({drawer:''})}/>}</div>}{s.phase==='app'&&<Ringing/>}{s.modal&&<s.modal/>}<Toast/></>
 }

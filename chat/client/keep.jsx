@@ -4,7 +4,7 @@ import {hooks,set,state,toast,useStore} from './store.js'
 import {slots} from './slots.js'
 import {Icon,IconButton,Modal} from './ui.jsx'
 import {Results} from './search.jsx'
-hooks.sync.push(d=>{state.saved=new Set(d.saved)})
+hooks.sync.push(d=>{state.saved=new Set(d?.saved)})
 hooks.event.saved=d=>{state.saved=new Set(state.saved);d.on?state.saved.add(d.message):state.saved.delete(d.message)}
 slots.messageAction.push(({m})=>{const on=useStore().saved?.has(m.id);return <IconButton icon="save" class={on?'on':''} aria-pressed={!!on} label={on?'Remove from saved':'Save message'} onClick={async()=>{if(await attempt(on?'DELETE':'PUT',`/messages/${m.id}/saved`,on?undefined:{})&&!on)toast('Saved. Find it with the bookmark button on the left.','good')}}/>})
 slots.messageAction.push(({m})=><IconButton icon="unread" label="Mark as unread from here" onClick={()=>attempt('PUT',`/messages/${m.id}/unread`,{})}/>)
