@@ -12,15 +12,19 @@ It listens on `http://127.0.0.1:4790`. The first account can be created freely. 
 |---|---|
 | `PORT`, `HOST` | Listening address. Default `127.0.0.1:4790` |
 | `ORIGIN` | Exact public address, such as `https://chat.example.com`. Required when `HOST` is not loopback |
-| `DATA` | Folder for the database. Default `chat-data` |
+| `DATA` | Folder for the database and uploaded files. Back up the whole folder. Default `chat-data` |
 | `OPEN_REGISTRATION=1` | Let anyone who can reach the server create an account |
 | `TRUST_PROXY=1` | Read client addresses from the last `X-Forwarded-For` entry. Set only behind your own reverse proxy |
 | `VOICE_LIMIT` | Most people in one voice channel. Default 10 |
 | `STUN_PORT` | UDP port for the built-in address lookup. Default 3478 when `ORIGIN` is set, `0` turns it off |
 | `TURN_URLS`, `TURN_SECRET` | Optional relay for networks that block direct connections, using coturn's `use-auth-secret` |
+| `MAX_UPLOAD_MB`, `USER_QUOTA_MB` | Largest single file, and total space for each person. Defaults 25 and 2048 |
 | `ICE_SERVERS` | Extra WebRTC servers as JSON |
 
 For access from other devices, put it behind a reverse proxy with HTTPS and set `ORIGIN`. Browsers only allow microphones and screen capture on HTTPS or localhost.
+
+## Files
+Large PNG, JPEG and WebP pictures are resized to 2048 pixels before upload. JPEG photos are always redrawn, which removes location and camera details. Other files are sent unchanged and keep any details stored inside them. The server decides a file's type from its contents, and unknown types always download instead of opening. Attachments follow the permissions of their channel.
 
 ## Voice and streaming
 Voice, cameras and screens go directly between people, so the server carries only setup messages.

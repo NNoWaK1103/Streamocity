@@ -2,7 +2,7 @@ import {randomBytes} from 'node:crypto'
 import {need,text,int,Fail} from './errors.js'
 import {P,ALL,DEFAULT} from './perms.js'
 import {username,passwordRule,hashPassword} from './auth.js'
-export const publicUser='id,username,display,bio,color'
+export const publicUser='id,username,display,bio,color,avatar'
 export function build({db,perms,auth,limits,config}){
  const routes=[]
  const route=(method,path,fn,open=false)=>routes.push({method,open,fn,match:new RegExp('^/api'+path.replace(/:(\w+)/g,(_,n)=>`(?<${n}>[^/]+)`)+'$')})
@@ -12,7 +12,7 @@ export function build({db,perms,auth,limits,config}){
 
  // --- What one person may see
  function snapshot(user){
-  const servers=db.all('select s.id,s.name,s.owner_id owner from servers s join members m on m.server_id=s.id where m.user_id=? order by m.joined,s.id',user).map(s=>({...s,
+  const servers=db.all('select s.id,s.name,s.icon,s.owner_id owner from servers s join members m on m.server_id=s.id where m.user_id=? order by m.joined,s.id',user).map(s=>({...s,
    perms:perms.server(user,s.id),
    roles:db.all('select id,name,color,position,perms,everyone from roles where server_id=? order by position desc,id',s.id),
    members:db.all('select m.user_id id,m.joined,(select json_group_array(role_id) from member_roles r where r.server_id=m.server_id and r.user_id=m.user_id) roles from members m where server_id=?',s.id).map(m=>({...m,roles:JSON.parse(m.roles)}))
@@ -69,12 +69,12 @@ export function build({db,perms,auth,limits,config}){
  function post(user,channel,body){
   const bits=perms.needChannel(user,channel,P.VIEW|P.SEND),c=db.get('select kind from channels where id=?',channel)
   need(c.kind!=='category',400,'Pick a channel to send messages in')
-  for(const f of ctx.beforePost)f(user,channel,body,bits)
-  const content=text(body.content??'','Message',{min:body.files?.length?0:1,max:4000})
   const nonce=body.nonce===undefined?null:text(body.nonce,'Nonce',{max:64})
   // A retry after a dropped connection must not post twice.
   const dup=nonce&&db.get('select * from messages where channel_id=? and author_id=? and nonce=? and id>?',channel,user,nonce,db.id()-600000*4096)
   if(dup)return hydrate([dup],user)[0]
+  for(const f of ctx.beforePost)f(user,channel,body,bits)
+  const content=text(body.content??'','Message',{min:body.files?.length?0:1,max:4000})
   if(body.reply!==undefined)need(message(int(body.reply,'Reply'))?.channel_id===channel,400,'That message is no longer here')
   const id=db.id(),targets=mentioned(content,channel,user)
   db.tx(()=>{
@@ -157,7 +157,7 @@ export function build({db,perms,auth,limits,config}){
   limits.take('server:'+user,10,3600)
   const name=text(body.name,'Server name',{max:60}),id=db.id()
   db.tx(()=>{
-   db.run('insert into servers values(?,?,?)',id,name,user)
+   db.run('insert into servers(id,name,owner_id) values(?,?,?)',id,name,user)
    db.run('insert into members values(?,?,?)',id,user,Date.now())
    db.run('insert into roles(id,server_id,name,position,perms,everyone) values(?,?,?,0,?,1)',db.id(),id,'everyone',DEFAULT)
    const text=db.id(),voice=db.id()

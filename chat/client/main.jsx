@@ -8,6 +8,9 @@ import {Composer,Messages,Typing} from './messages.jsx'
 import {AddChannel,AddServer,ChannelSettings,Invite,Pins,ServerSettings,UserSettings,applyTheme} from './dialogs.jsx'
 import {slots} from './slots.js'
 import './social.jsx'
+import './files.jsx'
+import './search.jsx'
+import './notify.jsx'
 import {Ringing} from './voice.jsx'
 import {P,can,channelTitle,roleColor,server,serverChannels,unread} from './model.js'
 const modal=(View,props)=>set({modal:()=><View {...props}/>})
@@ -16,7 +19,7 @@ function Rail(){
  const s=useStore(),dms=[...s.channels.values()].filter(c=>!c.server),pings=dms.filter(unread).length
  return <nav class="rail" aria-label="Servers">
   <button type="button" class={'home'+(!s.server?' on':'')} title="Direct messages" aria-label="Direct messages" aria-current={!s.server||undefined} onClick={()=>openServer(0)}><Icon name="chat"/>{!!pings&&<i class="badge">{pings}</i>}</button><hr/>
-  {s.servers.map(x=>{const list=serverChannels(x.id),n=list.reduce((a,c)=>a+c.mentions,0);return <button type="button" key={x.id} class={(s.server===x.id?'on':'')+(list.some(unread)?' unread':'')} title={x.name} aria-label={x.name} aria-current={s.server===x.id||undefined} onClick={()=>openServer(x.id)}>{initials(x.name)}{!!n&&<i class="badge">{n}</i>}</button>})}
+  {s.servers.map(x=>{const list=serverChannels(x.id),n=list.reduce((a,c)=>a+c.mentions,0);return <button type="button" key={x.id} class={(s.server===x.id?'on':'')+(list.some(unread)?' unread':'')} title={x.name} aria-label={x.name} aria-current={s.server===x.id||undefined} onClick={()=>openServer(x.id)}>{x.icon?<img src={'/api/files/'+x.icon} alt=""/>:initials(x.name)}{!!n&&<i class="badge">{n}</i>}</button>})}
   <button type="button" class="add" title="Add a server" aria-label="Add a server" onClick={()=>modal(AddServer)}><Icon name="plus"/></button>
  </nav>
 }
