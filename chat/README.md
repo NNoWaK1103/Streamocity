@@ -1,6 +1,21 @@
 # OpenStream Chat
 A self-hosted chat and streaming app inspired by Discord. One Node.js process and one SQLite file, with no outside services.
 
+## Try it in five minutes
+1. Install Node.js 24, then run `Start-Chat.cmd` on Windows or `Start-Chat.sh` on Linux. Your browser opens.
+2. Create the first account. It needs no invite.
+3. Choose **Add a server**, then the link icon next to its name to invite people.
+4. Click **Lounge** to join voice, then **Share screen**.
+
+This works on one computer only, because browsers allow microphones and screen sharing only on HTTPS or the same computer. To see both sides, open a private window and join with an invite. To bring in friends, see [Host it online](#host-it-online).
+
+### Which way to watch together?
+| You want to | Use | Upload for the person sharing |
+|---|---|---|
+| Watch a film you both have as a file | **Watch a file together** in a call | Almost none. Everyone plays their own copy at full quality |
+| Show a game, a browser tab or a film only you have | **Share screen** | One stream per viewer, from 350 kbps |
+| Do that for several people on a slow connection | **Share screen** with **Save my upload** | One stream, if a viewer has **Help pass streams on** turned on |
+
 ## Run
 ```
 npm ci

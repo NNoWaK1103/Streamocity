@@ -2,6 +2,8 @@
 
 Share a screen or a movie with a friend, directly between two PCs. No hosted OpenStream service is needed.
 
+> **OpenStream Chat** in [`chat/`](chat/README.md) is a separate app with servers, channels, calls and screen sharing for a group of friends. This page covers the original OpenStream, which still works on its own.
+
 ## Which mode?
 
 | You want to | Use | Video | With 48 kbps audio |
