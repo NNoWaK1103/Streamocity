@@ -17,7 +17,8 @@
     "build:chat": "esbuild chat/client/main.jsx --bundle --minify --format=esm --jsx=automatic --jsx-import-source=preact --entry-names=client --outdir=chat/public && esbuild chat/client/style.css --minify --outfile=chat/public/style.css && node -e \"for(const f of ['index.html','sw.js'])fs.copyFileSync('chat/client/'+f,'chat/public/'+f)\" && esbuild chat/server/main.js --bundle --platform=node --target=node24 --outfile=chat/host.cjs --log-level=warning",
     "bench:chat": "node chat/test/upload.bench.js",
     "load:chat": "node chat/test/load.bench.js",
-    "adapt:chat": "node chat/test/adapt.bench.js"
+    "adapt:chat": "node chat/test/adapt.bench.js",
+    "quality:chat": "node chat/test/quality.bench.js"
   },
   "keywords": [],
   "author": "",
