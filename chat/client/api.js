@@ -16,10 +16,11 @@ export async function call(method,path,body,limit=30000){
 // For buttons: show the problem and report whether it worked.
 export const attempt=async(...a)=>{try{return await call(...a)}catch(e){toast(e.message);return null}}
 let socket,retry=0,timer,lastBeat=0,every=0
-function signedOut(){
+function signedOut(phase='auth'){
  clearTimeout(timer);const s=socket;socket=null;s?.close()
- for(const f of hooks.sync)f(null)
- Object.assign(state,{phase:'auth',me:0,servers:[],channels:new Map(),users:new Map(),online:new Set(),messages:new Map(),typing:new Map(),server:0,channel:0,modal:null,connected:false,reply:null,editing:0});changed()
+ // One feature that fails to tidy up must never keep the account on screen.
+ for(const f of hooks.sync)try{f(null)}catch(e){reportError(e)}
+ Object.assign(state,{phase,me:0,servers:[],channels:new Map(),users:new Map(),online:new Set(),messages:new Map(),typing:new Map(),server:0,channel:0,modal:null,connected:false,reply:null,editing:0});changed()
 }
 export const send=(type,data)=>{if(socket?.readyState===1)socket.send(JSON.stringify({type,data}))}
 export function connect(){
@@ -48,6 +49,7 @@ const watch=()=>{if(state.connected&&every&&Date.now()-lastBeat>every*2.5)socket
 setInterval(watch,1000);document.addEventListener('visibilitychange',watch)
 addEventListener('online',()=>{if(state.phase==='app'&&!state.connected){retry=0;connect()}})
 export async function boot(){
+ if(pref.get('leaving',false))return leave()
  try{await call('GET','/me');connect()}
  catch(e){
   if(e.offline){setTimeout(boot,2000);return}
@@ -56,7 +58,26 @@ export async function boot(){
 }
 // Returns true when the account also wants a code from an app.
 export async function signIn(path,body){const r=await call('POST',path,body);if(r.code)return true;retry=0;connect()}
-export async function signOut(){await attempt('POST','/logout',{});signedOut();try{set({setup:await call('GET','/setup')})}catch{}}
+// Signing out hides everything at once, but counts only when the server confirms it. Until then this browser
+// still holds a working session, so the wish is remembered and a reload does not open the account again.
+let ending
+export function signOut(){pref.set('leaving',true);return leave()}
+export async function leave(){
+ clearTimeout(ending);if(state.phase!=='leaving')signedOut('leaving')
+ set({leaving:''})
+ try{await call('POST','/logout',{},10000)}
+ catch(e){
+  // 401 means the session had already ended.
+  if(e.status!==401){clearTimeout(ending);ending=setTimeout(leave,5000);return set({leaving:e.offline?'The server cannot be reached.':'The server could not do it.'})}
+ }
+ pref.set('leaving',false);clearTimeout(ending);set({phase:'loading',setup:null});return boot()
+}
+// Other tabs of this browser share the session.
+addEventListener('storage',e=>{
+ if(e.key!=='chat.leaving')return
+ if(e.newValue==='true'&&state.phase!=='leaving')leave()
+ else if(e.newValue==='false'&&state.phase==='leaving'){clearTimeout(ending);set({phase:'loading',setup:null});boot()}
+})
 
 function snapshot(d,fresh){
  const started=state.phase==='app'
