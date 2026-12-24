@@ -14,5 +14,6 @@ see "Connect to a server"
 tap 'class="android.widget.EditText"'; sleep 1; adb shell input text 127.0.0.1:4790; adb shell input keyevent 111; sleep 1
 tap 'class="android.widget.Button"'
 see "Set up your server"
-if adb logcat -d | grep -F "FATAL EXCEPTION"; then exit 1; fi
+# Android's own test tool can crash too, so only a crash of this app counts.
+if adb logcat -d | grep -A2 "FATAL EXCEPTION" | grep "Process: app.openstream.chat"; then exit 1; fi
 echo "Android app: installs, connects and shows the server page"
