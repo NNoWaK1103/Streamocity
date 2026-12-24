@@ -18,7 +18,11 @@ hooks.event.party=d=>{
  // A film that was sent earlier is still here for a few days.
  if(old?.id!==d.party.id&&!file)recall(d.party).then(f=>{if(f&&!file&&voice.party?.id===d.party.id)choose([f])}).catch(()=>{})
 }
-film.ready=f=>choose([f])
+// A film that is still arriving plays from its finished pieces.
+film.from=()=>voice.party&&!file?target(voice.party,serverNow()):undefined
+film.start=f=>{file={...f,duration:voice.party.duration,partial:true,blob:{sent:true}}}
+film.gone=()=>{if(file?.partial)close()}
+film.ready=f=>{if(file?.partial){file={...file,partial:false,blob:f};changed()}else choose([f])}
 function close(){if(file){URL.revokeObjectURL(file.url);file=null}}
 function read(f){
  return new Promise((ok,no)=>{
@@ -34,6 +38,8 @@ async function choose(list,begin){
  const f=list[0];if(!f)return
  try{
   const next=await read(f);close();file=next
+  // Their own copy makes the one on its way unnecessary.
+  if(!f.sent)stopGet()
   film.mine=begin||next.size===voice.party?.size&&voice.party.owner===state.me?f:null
   if(begin)send('party:start',{name:f.name,size:f.size,duration:next.duration})
   changed()
@@ -47,25 +53,27 @@ const big=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?Math.round(n/1e6)+' MB':Math
 const left=s=>s<45?'less than a minute left':s<90?'about a minute left':s<5400?`about ${Math.round(s/60)} minutes left`:`about ${Math.round(s/3600)} hours left`
 function Get({p}){
  const g=film.get;if(!g)return canAsk()?<button type="button" onClick={ask}>Get it from {nameOf(p.owner)} · {big(p.size)}</button>:null
- return <div class="getting" aria-live="polite">{g.phase==='asking'?<p>Waiting for {nameOf(p.owner)} to agree…</p>:<><progress max={g.size} value={g.done} aria-label="Film received"/><p>{g.phase==='waiting'?'Connection lost. Trying to continue…':`${big(g.done)} of ${big(g.size)}`}{g.speed>0&&` · ${big(g.speed)} per second · ${left((g.size-g.done)/g.speed)}`}</p></>}<button type="button" class="text" onClick={stopGet}>Cancel</button></div>
+ return <div class={'getting'+(file?' line':'')} aria-live={file?'off':'polite'}>{g.phase==='asking'?<p>Waiting for {nameOf(p.owner)} to agree…</p>:<><progress max={g.size} value={g.done} aria-label="Film received"/><p>{g.phase==='waiting'?'Connection lost. Trying to continue…':`${big(g.done)} of ${big(g.size)}`}{g.speed>0&&` · ${big(g.speed)} per second · ${left((g.size-g.done)/g.speed)}`}</p></>}<button type="button" class="text" onClick={stopGet}>Cancel</button></div>
 }
 const Sending=()=><>{film.asks.map(a=><p class="pad" role="alert" key={a.sid}><b>{nameOf(a.user)}</b> asks for this film ({big(film.mine?.size??0)}). It goes straight from your computer to theirs and uses your upload. <button type="button" class="primary" onClick={()=>answer(a,true)}>Send</button> <button type="button" onClick={()=>answer(a,false)}>Not now</button></p>)}
- {film.sends.map(t=><p class="pad sending" key={t.sid}>Sending to {nameOf(t.user)} · {Math.floor(t.done/t.size*100)}% <button type="button" class="text" onClick={()=>stopSend(t)}>Stop</button></p>)}</>
+ {film.sends.map(t=><p class="pad sending" key={t.sid}>Sending to {nameOf(t.user)} · {Math.floor(t.done/t.size*100)}%{t.ready&&t.done<t.size&&' · can already watch'} <button type="button" class="text" onClick={()=>stopSend(t)}>Stop</button></p>)}</>
 function Keep(){
- const save=()=>{const a=document.createElement('a');a.href=file.url;a.download=file.name;a.click()}
+ const save=()=>{const a=document.createElement('a'),url=URL.createObjectURL(file.blob);a.href=url;a.download=file.name;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}
  return <p class="pad dim">This copy came from {nameOf(voice.party.owner)} and is removed from this device after 3 days. <button type="button" class="text" onClick={save}>Save it</button> · <button type="button" class="text" onClick={()=>{close();forget();changed()}}>Remove it now</button></p>
 }
 export function PartyButton(){useStore();return voice.party?<IconButton icon="film" aria-pressed label="Stop watching together" onClick={()=>send('party:stop',{})}/>:<Pick icon begin label="Watch a file together"/>}
 export function Party(){
  useStore()
- const p=voice.party,box=useRef(),video=useRef(),latest=useRef(p),[at,setAt]=useState(0),[drag,setDrag]=useState(null),[volume,setVolume]=useState(pref.get('partyVolume',1)),[blocked,setBlocked]=useState(false)
+ const p=voice.party,box=useRef(),video=useRef(),latest=useRef(p),[at,setAt]=useState(0),[drag,setDrag]=useState(null),[volume,setVolume]=useState(pref.get('partyVolume',1)),[blocked,setBlocked]=useState(false),[late,setLate]=useState(false)
  latest.current=p
  useEffect(()=>{
   if(!p||!file)return
   const follow=()=>{
-   const v=video.current,now=latest.current;if(!v||!now||v.readyState<1)return
+   const v=video.current,now=latest.current;if(!v||!now)return
+   if(v.readyState<1)return setLate(!!file?.partial)
    const goal=target(now,serverNow()),done=goal>=now.duration-.05
    setAt(goal)
+   setLate(v.readyState<3&&(v.seeking||now.playing))
    if(now.playing&&!done){
     if(v.paused)v.play().then(()=>setBlocked(false),e=>{if(e.name==='NotAllowedError')setBlocked(true)})
     if(v.seeking||v.readyState<3)return
@@ -80,12 +88,14 @@ export function Party(){
  },[p?.id,p?.at,file])
  useEffect(()=>{if(video.current)video.current.volume=volume},[volume,file])
  if(!p)return null
+ // A piece that took very long to arrive ends the request. Try again, a little later.
+ const retry=()=>{if(file?.url.startsWith('/film/'))setTimeout(()=>video.current?.error&&video.current.load(),2000)}
  const move=(position,playing)=>send('party:move',{id:p.id,position,playing}),match=file&&matches(p,file)
  return <section class="party" ref={box} aria-label="Watch together">
-  {file?<video ref={video} src={file.url} playsinline preload="auto" onClick={()=>move(at,!p.playing)}/>:<div class="pick"><b>{p.name}</b><p>{nameOf(p.owner)} is playing this from their own copy. Choose your copy to watch in sync at full quality.</p><Pick label="Choose my copy"/><Get p={p}/></div>}
+  {file?<video ref={video} src={file.url} playsinline preload="auto" onClick={()=>move(at,!p.playing)} onError={retry}/>:<div class="pick"><b>{p.name}</b><p>{nameOf(p.owner)} is playing this from their own copy. Choose your copy to watch in sync at full quality.</p><Pick label="Choose my copy"/><Get p={p}/></div>}
   <Sending/>
   {match==='different'&&<p class="warn pad">Your file has a different length ({stamp(file.duration)} instead of {stamp(p.duration)}), so scenes may not line up. <Pick label="Choose another"/></p>}
-  {file?.blob.sent&&<Keep/>}
+  {file?.partial?<div class="pad">{late&&<p role="status">This part has not arrived yet. It continues by itself.</p>}<Get p={p}/></div>:file?.blob.sent&&<Keep/>}
   {blocked&&<p class="pad"><button type="button" class="primary" onClick={()=>video.current.play().then(()=>setBlocked(false))}>Click to start playback</button></p>}
   <div class="bar2"><IconButton icon={p.playing?'pause':'play'} label={p.playing?'Pause for everyone':'Play for everyone'} onClick={()=>{const t=target(p,serverNow());move(t>=p.duration-.05&&!p.playing?0:t,!p.playing)}}/><time>{stamp(drag??at)} / {stamp(p.duration)}</time>
    <input type="range" min="0" max={p.duration} step="0.1" value={drag??at} aria-label="Position for everyone" onInput={e=>setDrag(+e.currentTarget.value)} onChange={e=>{move(+e.currentTarget.value,p.playing);setDrag(null)}}/>
