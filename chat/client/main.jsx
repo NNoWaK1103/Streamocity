@@ -27,6 +27,7 @@ function Rail(){
   <button type="button" class={'home'+(!s.server?' on':'')} title="Direct messages" aria-label="Direct messages" aria-current={!s.server||undefined} onClick={()=>openServer(0)}><Icon name="chat"/>{!!pings&&<i class="badge">{pings}</i>}</button><hr/>
   {s.servers.map(x=>{const list=serverChannels(x.id),n=list.reduce((a,c)=>a+c.mentions,0)+[...s.channels.values()].reduce((a,c)=>a+(c.thread&&c.server===x.id?c.mentions:0),0);return <button type="button" key={x.id} class={(s.server===x.id?'on':'')+(list.some(unread)?' unread':'')} title={x.name} aria-label={x.name} aria-current={s.server===x.id||undefined} onClick={()=>openServer(x.id)}>{x.icon?<img src={'/api/files/'+x.icon} alt=""/>:initials(x.name)}{!!n&&<i class="badge">{n}</i>}</button>})}
   <button type="button" class="add" title="Add a server" aria-label="Add a server" onClick={()=>modal(AddServer)}><Icon name="plus"/></button>
+  {slots.rail.map((X,i)=><X key={i}/>)}
  </nav>
 }
 function ChannelRow({c}){

@@ -1,6 +1,6 @@
 import {useState} from 'preact/hooks'
 import {state} from './store.js'
-import {emojisHere} from './model.js'
+import {channelTitle,emojisHere,serverChannels} from './model.js'
 // Builds elements directly. Message text never becomes HTML.
 const rules=[
  [/^`([^`\n]+)`/,m=><code>{m[1]}</code>],
@@ -10,10 +10,17 @@ const rules=[
  [/^\|\|([^]+?)\|\|/,m=><Spoiler>{inline(m[1])}</Spoiler>],
  [/^\*([^*\s](?:[^*]*[^*\s])?)\*/,m=><em>{inline(m[1])}</em>],
  [/^https?:\/\/[^\s<>]+/,m=>{
+  const own=m[0].startsWith(location.origin+'/#/c/')&&/^(\d+)(?:\/(\d+))?(?![\w/])/.exec(m[0].slice(location.origin.length+5))
+  if(own){const c=state.channels.get(+own[1]);return {node:<a class="mention" href={'/#/c/'+own[0]}>{c?(c.server?'#':'')+channelTitle(c):'A private channel'}{own[2]?' › message':''}</a>,size:location.origin.length+5+own[0].length}}
   let url=m[0].replace(/[.,!?;:'"]+$/,'');if(url.endsWith(')')&&!url.includes('('))url=url.slice(0,-1)
   return {node:<a href={url} target="_blank" rel="noopener noreferrer nofollow">{url}</a>,size:url.length}
  }],
  [/^:([a-z0-9_]{2,32}):/i,m=>{const e=emojisHere().find(e=>e.name===m[1].toLowerCase());return e&&<img class="emoji" src={'/api/files/'+e.file} alt={`:${e.name}:`} title={`:${e.name}:`}/>}],
+ [/^#([^\s#@:`*~|,;!?()]{1,64})/u,(m,prev)=>{
+  if(/[\w#/&]$/.test(prev))return
+  const name=m[1].replace(/[.]+$/,''),c=state.server&&serverChannels(state.server).find(c=>c.kind==='text'&&c.name.toLowerCase()===name.toLowerCase())
+  return c&&{node:<a class="mention" href={'/#/c/'+c.id}>#{c.name}</a>,size:name.length+1}
+ }],
  [/^@([a-z0-9_.]{2,32})/i,(m,prev)=>{
   if(/[\w.@]$/.test(prev))return
   const name=m[1].replace(/[.]+$/,'').toLowerCase()
@@ -30,7 +37,7 @@ export function inline(text){
  const out=[];let plain='',i=0
  while(i<text.length){
   // Skip straight to the next character that could start a rule.
-  if(!'`*_~|h@:'.includes(text[i])){plain+=text[i++];continue}
+  if(!'`*_~|h@:#'.includes(text[i])){plain+=text[i++];continue}
   const rest=text.slice(i);let hit
   for(const [re,make] of rules){
    const m=re.exec(rest);if(!m)continue

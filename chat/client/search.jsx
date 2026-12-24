@@ -1,20 +1,28 @@
-import {useState} from 'preact/hooks'
+import {useEffect,useState} from 'preact/hooks'
 import {call,open} from './api.js'
 import {state,set,toast} from './store.js'
 import {slots} from './slots.js'
-import {Avatar,IconButton,Modal,nameOf} from './ui.jsx'
-import {jumpTo} from './messages.jsx'
+import {Avatar,Icon,IconButton,Modal,copy,nameOf} from './ui.jsx'
+import {goTo} from './messages.jsx'
 import {when} from './format.jsx'
-import {channelTitle,serverChannels} from './model.js'
+import {channelTitle} from './model.js'
+import {isBlocked} from './social.jsx'
+const Results=({list})=><ul class="results">{list.map(m=>{const x=state.channels.get(m.channel);return <li key={m.id}><button type="button" onClick={()=>goTo(m.channel,m.id)}><Avatar id={m.author} size="small"/><div><b>{nameOf(m.author)}</b> <time>{x&&(x.server?'#':'')+channelTitle(x)} · {when(m.time)}</time><p>{m.content||m.files?.map(f=>f.name).join(', ')}</p></div></button></li>})}</ul>
 function Search({c}){
  const [q,setQ]=useState(''),[r,setR]=useState(null),[busy,setBusy]=useState(false),base=c.server?`/servers/${c.server}`:`/channels/${c.id}`
  const run=async more=>{setBusy(true);try{const d=await call('GET',`${base}/search?q=${encodeURIComponent(q)}${more?'&before='+r.messages.at(-1).id:''}`);for(const u of d.users)if(!state.users.has(u.id))state.users.set(u.id,u);setR(more?{...d,messages:[...r.messages,...d.messages]}:d)}catch(e){toast(e.message)}setBusy(false)}
- const go=m=>{set({modal:null});if(state.channel!==m.channel)open(m.channel);setTimeout(()=>jumpTo(m.channel,m.id),state.messages.get(m.channel)?.list.length?50:400)}
  return <Modal title={c.server?'Search this server':'Search this conversation'} wide><form class="search" onSubmit={e=>{e.preventDefault();run()}}><input autofocus type="search" value={q} aria-label="Search messages" placeholder="Words, from:name or has:file" onInput={e=>setQ(e.currentTarget.value)}/><button class="primary" disabled={busy||!q.trim()}>Search</button></form>
-  {r&&(!r.messages.length?<p class="dim">No messages found.</p>:<ul class="results">{r.messages.map(m=>{const x=state.channels.get(m.channel);return <li key={m.id}><button type="button" onClick={()=>go(m)}><Avatar id={m.author} size="small"/><div><b>{nameOf(m.author)}</b> <time>{x&&(x.server?'#':'')+channelTitle(x)} · {when(m.time)}</time><p>{m.content||m.files?.map(f=>f.name).join(', ')}</p></div></button></li>})}</ul>)}
+  {r&&(!r.messages.length?<p class="dim">No messages found.</p>:<Results list={r.messages}/>)}
   {r?.more&&<button type="button" disabled={busy} onClick={()=>run(true)}>Show more</button>}</Modal>
 }
 slots.header.push(({c})=><IconButton icon="search" label="Search" onClick={()=>set({modal:()=><Search c={c}/>})}/>)
+slots.messageAction.push(({m})=><IconButton icon="link" label="Copy link" onClick={async()=>await copy(`${location.origin}/#/c/${m.channel}/${m.id}`)?toast('Link copied','good'):toast('This browser does not allow copying here')}/>)
+function Mentions(){
+ const [r,setR]=useState(null),[error,setError]=useState(''),get=async before=>{try{const d=await call('GET','/mentions'+(before?'?before='+before:''));for(const u of d.users)if(!state.users.has(u.id))state.users.set(u.id,u);setR(old=>before?{...d,messages:[...old.messages,...d.messages]}:d)}catch(e){setError(e.message)}}
+ useEffect(()=>{get()},[]);const list=r?.messages.filter(m=>!isBlocked(m.author))
+ return <Modal title="Mentions" wide>{error?<p class="error" role="alert">{error}</p>:!r?<p class="dim">Loading…</p>:!list.length?<p class="dim">Nobody has mentioned you yet.</p>:<Results list={list}/>}{r?.more&&<button type="button" onClick={()=>get(r.messages.at(-1).id)}>Show more</button>}</Modal>
+}
+slots.rail.push(()=><button type="button" class="add" title="Mentions" aria-label="Mentions" onClick={()=>set({modal:Mentions})}><Icon name="at"/></button>)
 // Ctrl+K jumps to any channel or conversation.
 function Jump(){
  const [q,setQ]=useState(''),[at,setAt]=useState(0),all=[...state.channels.values()].filter(c=>c.kind!=='category').map(c=>({c,title:channelTitle(c),place:state.servers.find(s=>s.id===c.server)?.name??'Direct message'})),needle=q.trim().toLowerCase()
