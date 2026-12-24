@@ -2,7 +2,7 @@ import {randomBytes} from 'node:crypto'
 import {need,text,int,Fail} from './errors.js'
 import {P,ALL,DEFAULT} from './perms.js'
 import {username,passwordRule,hashPassword} from './auth.js'
-export const publicUser="id,username,display,bio,color,avatar,note,case when status='invisible' then 'online' else status end status"
+export const publicUser="id,username,display,bio,color,avatar,note,case when status='invisible' then 'online' else status end status,case when username like 'hook:%' then 1 end bot"
 export function build({db,perms,auth,limits,config}){
  const routes=[]
  const route=(method,path,fn,open=false)=>routes.push({method,open,fn,match:new RegExp('^/api'+path.replace(/:(\w+)/g,(_,n)=>`(?<${n}>[^/]+)`)+'$')})
@@ -66,8 +66,9 @@ export function build({db,perms,auth,limits,config}){
   const pool=c.server_id?db.all('select u.id,u.username from users u join members m on m.user_id=u.id where m.server_id=?',c.server_id):db.all('select u.id,u.username from users u join recipients r on r.user_id=u.id where r.channel_id=?',channel)
   return pool.filter(u=>u.id!==author&&(!c.server_id||everyone||names.includes(u.username))&&(perms.channel(u.id,channel)&P.VIEW)).map(u=>u.id)
  }
- function post(user,channel,body){
-  const bits=perms.needChannel(user,channel,P.VIEW|P.SEND),c=db.get('select kind from channels where id=?',channel)
+ // Webhooks are not members, so they bring their own fixed permissions.
+ function post(user,channel,body,fixed){
+  const bits=fixed??perms.needChannel(user,channel,P.VIEW|P.SEND),c=db.get('select kind from channels where id=?',channel)
   need(c.kind!=='category',400,'Pick a channel to send messages in')
   const nonce=body.nonce===undefined?null:text(body.nonce,'Nonce',{max:64})
   // A retry after a dropped connection must not post twice.

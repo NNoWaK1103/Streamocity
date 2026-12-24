@@ -59,6 +59,8 @@ create table forwards(message_id integer primary key references messages on dele
 `,`
 create table totp(user_id integer primary key references users on delete cascade,secret text not null,active integer not null,last integer not null);
 create table recovery(user_id integer not null references users on delete cascade,hash text not null,primary key(user_id,hash)) without rowid;
+`,`
+create table webhooks(user_id integer primary key references users,channel_id integer not null references channels on delete cascade,created_by integer not null references users,hash text not null,used integer not null);create index webhooks_channel on webhooks(channel_id);
 `]
 export function open(path){
  const db=new DatabaseSync(path)
