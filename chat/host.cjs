@@ -4792,6 +4792,13 @@ function voice(ctx, { ice = [], turn, limit = 10 } = {}) {
       parties.set(c.voice.channel, p);
       toRoom(c.voice.channel, "party", { party: p, now: Date.now() });
     },
+    // What the film is, by content. Only the person who brought it can say so, and only once.
+    "party:print"(c, d) {
+      const p = c.voice && parties.get(c.voice.channel);
+      if (!p || d.id !== p.id || c.user !== p.owner || p.print || typeof d.print !== "string" || !/^[0-9a-f]{64}-\d{1,16}$/.test(d.print) || !d.print.endsWith("-" + p.size)) return;
+      p.print = d.print;
+      toRoom(c.voice.channel, "party", { party: p, now: Date.now() });
+    },
     "party:move"(c, d) {
       const p = c.voice && parties.get(c.voice.channel);
       if (!p || d.id !== p.id || !Number.isFinite(d.position) || typeof d.playing !== "boolean") return;
