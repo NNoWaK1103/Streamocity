@@ -18,7 +18,8 @@
     "bench:chat": "node chat/test/upload.bench.js",
     "load:chat": "node chat/test/load.bench.js",
     "adapt:chat": "node chat/test/adapt.bench.js",
-    "quality:chat": "node chat/test/quality.bench.js"
+    "quality:chat": "node chat/test/quality.bench.js",
+    "film:chat": "node chat/test/film.bench.js"
   },
   "keywords": [],
   "author": "",
