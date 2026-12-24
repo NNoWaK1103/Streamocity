@@ -4,7 +4,7 @@ let line=new AbortController()
 const until=ms=>{const t=AbortSignal.timeout?.(ms);return t&&AbortSignal.any?AbortSignal.any([t,line.signal]):t}
 export async function call(method,path,body,limit=30000){
  let r
- try{r=await fetch('/api'+path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body&&JSON.stringify(body),signal:until(limit)})}
+ try{r=await fetch('/api'+path,{method,cache:'no-store',headers:body?{'Content-Type':'application/json'}:{},body:body&&JSON.stringify(body),signal:until(limit)})}
  catch{throw Object.assign(Error('Cannot reach the server'),{offline:true})}
  const data=await r.json().catch(()=>({}))
  if(!r.ok){
