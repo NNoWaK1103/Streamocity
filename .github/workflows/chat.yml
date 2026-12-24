@@ -18,6 +18,6 @@ jobs:
       - run: npm ci
       - run: npm run build:chat
       - name: Shipped bundle matches the source
-        run: git diff --exit-code -- chat/public
+        run: git diff --exit-code -- chat/public chat/host.cjs
       - run: npx playwright install --with-deps chromium
       - run: npm run test:chat

@@ -159,7 +159,7 @@ export async function shareScreen(preset,{codec,audio}){
  stopStream('screen')
  const size={width:{max:p.width},height:{max:p.height},frameRate:{max:p.fps}}
  const stream=await navigator.mediaDevices.getDisplayMedia({video:size,windowAudio:'window',systemAudio:'include',surfaceSwitching:'include',
-  audio:audio?{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:{ideal:2},sampleRate:{ideal:48000}}:false})
+  audio:audio?{echoCancellation:false,noiseSuppression:false,autoGainControl:false,restrictOwnAudio:true,channelCount:{ideal:2},sampleRate:{ideal:48000}}:false})
  // Some browsers apply these limits only after capture begins.
  await stream.getVideoTracks()[0].applyConstraints(size).catch(()=>{})
  await start('screen',stream,{...p,codec:p.codec??codec,audio:audio||48000})
@@ -201,13 +201,13 @@ export async function join(channel){
  else if(!voice.mic)try{await openMic()}catch(e){toast(e.name==='NotFoundError'?'No microphone found. You can still listen.':'Microphone blocked. You can still listen.')}
  if(voice.channel!==channel){return}
  send('voice:join',{channel,...flags()})
- clearInterval(loop);loop=setInterval(tick,150)
+ clearInterval(loop);loop=setInterval(tick,150);globalThis.OpenStreamApp?.call?.(true)
 }
 function teardown(){for(const p of [...mesh.keys()])cut(p);for(const k of [...outs.keys()])closeOut(k);for(const k of [...voice.ins.keys()])closeIn(k)}
 export function leave(quiet){
  if(!quiet)send('voice:leave',{})
  voice.channel=0;voice.phase='';voice.self='';voice.upload=voice.sentAt=undefined;teardown();stopStream('screen');stopStream('camera');wanted.clear()
- voice.mic?.getTracks().forEach(t=>t.stop());voice.mic=null;meter?.close().catch(()=>{});meter=null;clearInterval(loop);voice.speaking=new Set();changed()
+ voice.mic?.getTracks().forEach(t=>t.stop());voice.mic=null;meter?.close().catch(()=>{});meter=null;clearInterval(loop);globalThis.OpenStreamApp?.call?.(false);voice.speaking=new Set();changed()
 }
 export function setMuted(on){voice.muted=on;if(!on)voice.deaf=false;pref.set('muted',on);refresh()}
 export function setDeaf(on){voice.deaf=on;refresh()}

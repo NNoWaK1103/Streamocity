@@ -8,3 +8,9 @@ runtime/
 OpenStream-sender*.json
 OpenStream-viewer*.json
 chat-data/
+chat/desktop/dist/
+chat/android/.gradle/
+chat/android/**/build/
+chat/android/local.properties
+android-log.txt
+android-screen.png
