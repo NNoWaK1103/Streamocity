@@ -3928,6 +3928,8 @@ create table recovery(user_id integer not null references users on delete cascad
 create table webhooks(user_id integer primary key references users,channel_id integer not null references channels on delete cascade,created_by integer not null references users,hash text not null,used integer not null);create index webhooks_channel on webhooks(channel_id);
 `, `
 create table sounds(id integer primary key,server_id integer not null references servers on delete cascade,name text not null,file_id text not null);create index sounds_server on sounds(server_id);
+`, `
+alter table members add column nick text;
 `];
 function open(path) {
   const db = new import_node_sqlite.DatabaseSync(path);
@@ -4304,7 +4306,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
       ...s,
       perms: perms.server(user, s.id),
       roles: perms.memo("roles" + s.id, () => db.all("select id,name,color,position,perms,everyone from roles where server_id=? order by position desc,id", s.id)),
-      members: perms.memo("members" + s.id, () => db.all("select m.user_id id,m.joined,(select json_group_array(role_id) from member_roles r where r.server_id=m.server_id and r.user_id=m.user_id) roles from members m where server_id=?", s.id).map((m) => ({ ...m, roles: JSON.parse(m.roles) })))
+      members: perms.memo("members" + s.id, () => db.all("select m.user_id id,m.joined,m.nick,(select json_group_array(role_id) from member_roles r where r.server_id=m.server_id and r.user_id=m.user_id) roles from members m where server_id=?", s.id).map((m) => ({ ...m, roles: JSON.parse(m.roles) })))
     }));
     const rows = db.all("select id,server_id server,kind,name,topic,parent_id parent,position,last_message last,thread_of thread,slow from channels where server_id in(select server_id from members where user_id=?1) or id in(select channel_id from recipients where user_id=?1) order by position,id", user);
     const reads = new Map(db.all("select channel_id,message_id from reads where user_id=?", user).map((r) => [r.channel_id, r.message_id]));
@@ -4405,7 +4407,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
     need(!db.get("select 1 from bans where server_id=? and user_id=?", i.server_id, user), 403, "You are banned from this server");
     if (db.get("select 1 from members where server_id=? and user_id=?", i.server_id, user)) return false;
     need(db.get("select count(*) n from members where user_id=?", user).n < 100, 400, "You have reached the 100 server limit");
-    db.run("insert into members values(?,?,?)", i.server_id, user, Date.now());
+    db.run("insert into members(server_id,user_id,joined) values(?,?,?)", i.server_id, user, Date.now());
     db.run("update invites set uses=uses+1 where code=?", i.code);
     db.run("insert into reads select ?,id,last_message from channels where server_id=? and thread_of is null on conflict do update set message_id=excluded.message_id", user, i.server_id);
     perms.clear();
@@ -4484,7 +4486,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
     const name = text(body.name, "Server name", { max: 60 }), id = db.id();
     db.tx(() => {
       db.run("insert into servers(id,name,owner_id) values(?,?,?)", id, name, user);
-      db.run("insert into members values(?,?,?)", id, user, Date.now());
+      db.run("insert into members(server_id,user_id,joined) values(?,?,?)", id, user, Date.now());
       db.run("insert into roles(id,server_id,name,position,perms,everyone) values(?,?,?,0,?,1)", db.id(), id, "everyone", DEFAULT);
       const text2 = db.id(), voice2 = db.id();
       const add = (cid, kind, n, parent, pos) => db.run("insert into channels(id,server_id,kind,name,parent_id,position) values(?,?,?,?,?,?)", cid, id, kind, n, parent, pos);
@@ -5345,7 +5347,7 @@ function push(ctx, { contact, allow, log = console.error } = {}) {
     pump();
   }
   ctx.pushTo = send;
-  const names = (id) => ctx.getUser(id).display, clip = (s) => [...s.replace(/\|\|[^]*?\|\|/g, "[spoiler]")].slice(0, 180).join("");
+  const names = (id, server) => server && db.get("select nick from members where server_id=? and user_id=?", server, id)?.nick || ctx.getUser(id).display, clip = (s) => [...s.replace(/\|\|[^]*?\|\|/g, "[spoiler]")].slice(0, 180).join("");
   const wanting = (channel) => {
     const c = db.get("select id,server_id,parent_id,thread_of,name from channels where id=?", channel);
     return { c, people: db.all(`select distinct user_id id from push where user_id in(select user_id from ${c.server_id ? "members where server_id" : "recipients where channel_id"}=?)`, c.server_id ?? c.id).map((r) => r.id).filter((u) => ctx.perms.channel(u, channel) & 1) };
@@ -5357,7 +5359,7 @@ function push(ctx, { contact, allow, log = console.error } = {}) {
       if (u === m.author || ignores(u, m.author)) continue;
       const level = ctx.levelOf(u, c);
       if (level === "none" || level === "mentions" && !targets.includes(u)) continue;
-      send(u, { title: c.server_id ? `${names(m.author)} in #${c.name}` : names(m.author), body: clip(m.content) || "Sent a file", channel: c.id });
+      send(u, { title: c.server_id ? `${names(m.author, c.server_id)} in #${c.name}` : names(m.author), body: clip(m.content) || "Sent a file", channel: c.id });
     }
   });
   ctx.onRing = (channel, from) => {
@@ -6016,6 +6018,18 @@ function social(ctx) {
     need(perms.server(p.user, p.server), 404, "Member not found");
     audit(p.server, user, "removed", getUser(p.user).display);
     ctx.remove(p.user, p.server);
+    return { body: {} };
+  });
+  route("PUT", "/servers/:server/members/:user/nick", ({ user, p, body }) => {
+    if (p.user === user) perms.needServer(user, p.server, 0);
+    else target(user, p.server, p.user, P.KICK);
+    need(perms.server(p.user, p.server), 404, "Member not found");
+    limits.take("nick:" + user, 20, 600);
+    const nick = text(body.nick ?? "", "Nickname", { min: 0, max: 32 }) || null;
+    db.run("update members set nick=? where server_id=? and user_id=?", nick, p.server, p.user);
+    if (p.user !== user) audit(p.server, user, nick ? "gave a nickname to" : "cleared the nickname of", getUser(p.user).display);
+    perms.clear();
+    ctx.joined(p.server);
     return { body: {} };
   });
   let timer;

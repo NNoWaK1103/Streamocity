@@ -116,7 +116,7 @@ export function Composer({channel}){
   if(!m||m[1]===':'&&m[2].length<2)return setMenu(null)
   const q=m[2].toLowerCase(),start=t.selectionStart-m[2].length-1
   const people=channel.server?s.servers.find(x=>x.id===channel.server).members.map(x=>x.id):channel.recipients
-  const items=m[1]==='#'?serverChannels(channel.server).filter(c=>c.server&&c.kind==='text'&&c.name.toLowerCase().includes(q)).map(c=>({key:c.id,label:'#'+c.name,value:'#'+c.name+' '})):m[1]==='@'?[...people.map(id=>s.users.get(id)).filter(u=>u&&(u.username.includes(q)||u.display.toLowerCase().includes(q))).map(u=>({key:u.id,label:u.display,hint:'@'+u.username,id:u.id,value:'@'+u.username+' '})),...(can(channel,P.MENTION_ALL)&&channel.server&&'everyone'.startsWith(q)?[{key:'e',label:'everyone',hint:'Notify everyone here',value:'@everyone '}]:[])]
+  const items=m[1]==='#'?serverChannels(channel.server).filter(c=>c.server&&c.kind==='text'&&c.name.toLowerCase().includes(q)).map(c=>({key:c.id,label:'#'+c.name,value:'#'+c.name+' '})):m[1]==='@'?[...people.map(id=>s.users.get(id)).filter(u=>u&&(u.username.includes(q)||u.display.toLowerCase().includes(q)||nameOf(u.id).toLowerCase().includes(q))).map(u=>({key:u.id,label:nameOf(u.id),hint:'@'+u.username,id:u.id,value:'@'+u.username+' '})),...(can(channel,P.MENTION_ALL)&&channel.server&&'everyone'.startsWith(q)?[{key:'e',label:'everyone',hint:'Notify everyone here',value:'@everyone '}]:[])]
    :[...emojisHere().filter(e=>e.name.includes(q)).map(e=>({key:e.name,file:e.file,label:`:${e.name}:`,value:`:${e.name}: `})),...emoji.filter(e=>e.name.includes(q)).map(e=>({key:e.char,label:e.char+' '+e.name,value:e.char+' '}))]
   setMenu(items.length?{items:items.slice(0,8),start,at:0}:null)
  }
@@ -154,6 +154,6 @@ export function Composer({channel}){
  </div>
 }
 export function Typing({channel}){
- const s=useStore(),who=[...(s.typing.get(channel.id)?.keys()??[])].map(nameOf)
+ const s=useStore(),who=[...(s.typing.get(channel.id)?.keys()??[])].map(id=>nameOf(id))
  return <p class="typing" aria-live="polite">{who.length?who.length>3?'Several people are typing…':who.join(', ')+(who.length>1?' are typing…':' is typing…'):''}</p>
 }

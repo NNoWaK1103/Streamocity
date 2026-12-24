@@ -15,7 +15,7 @@ export function build({db,perms,auth,limits,config}){
   const servers=db.all('select s.id,s.name,s.icon,s.owner_id owner from servers s join members m on m.server_id=s.id where m.user_id=? order by m.joined,s.id',user).map(s=>({...s,
    perms:perms.server(user,s.id),
    roles:perms.memo('roles'+s.id,()=>db.all('select id,name,color,position,perms,everyone from roles where server_id=? order by position desc,id',s.id)),
-   members:perms.memo('members'+s.id,()=>db.all('select m.user_id id,m.joined,(select json_group_array(role_id) from member_roles r where r.server_id=m.server_id and r.user_id=m.user_id) roles from members m where server_id=?',s.id).map(m=>({...m,roles:JSON.parse(m.roles)})))
+   members:perms.memo('members'+s.id,()=>db.all('select m.user_id id,m.joined,m.nick,(select json_group_array(role_id) from member_roles r where r.server_id=m.server_id and r.user_id=m.user_id) roles from members m where server_id=?',s.id).map(m=>({...m,roles:JSON.parse(m.roles)})))
   }))
   const rows=db.all('select id,server_id server,kind,name,topic,parent_id parent,position,last_message last,thread_of thread,slow from channels where server_id in(select server_id from members where user_id=?1) or id in(select channel_id from recipients where user_id=?1) order by position,id',user)
   const reads=new Map(db.all('select channel_id,message_id from reads where user_id=?',user).map(r=>[r.channel_id,r.message_id]))
@@ -105,7 +105,7 @@ export function build({db,perms,auth,limits,config}){
   need(!db.get('select 1 from bans where server_id=? and user_id=?',i.server_id,user),403,'You are banned from this server')
   if(db.get('select 1 from members where server_id=? and user_id=?',i.server_id,user))return false
   need(db.get('select count(*) n from members where user_id=?',user).n<100,400,'You have reached the 100 server limit')
-  db.run('insert into members values(?,?,?)',i.server_id,user,Date.now())
+  db.run('insert into members(server_id,user_id,joined) values(?,?,?)',i.server_id,user,Date.now())
   db.run('update invites set uses=uses+1 where code=?',i.code)
   // Start caught up: only messages sent after joining count as unread.
   db.run('insert into reads select ?,id,last_message from channels where server_id=? and thread_of is null on conflict do update set message_id=excluded.message_id',user,i.server_id)
@@ -176,7 +176,7 @@ export function build({db,perms,auth,limits,config}){
   const name=text(body.name,'Server name',{max:60}),id=db.id()
   db.tx(()=>{
    db.run('insert into servers(id,name,owner_id) values(?,?,?)',id,name,user)
-   db.run('insert into members values(?,?,?)',id,user,Date.now())
+   db.run('insert into members(server_id,user_id,joined) values(?,?,?)',id,user,Date.now())
    db.run('insert into roles(id,server_id,name,position,perms,everyone) values(?,?,?,0,?,1)',db.id(),id,'everyone',DEFAULT)
    const text=db.id(),voice=db.id()
    const add=(cid,kind,n,parent,pos)=>db.run('insert into channels(id,server_id,kind,name,parent_id,position) values(?,?,?,?,?,?)',cid,id,kind,n,parent,pos)

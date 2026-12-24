@@ -1,6 +1,6 @@
 import {useState} from 'preact/hooks'
 import {state} from './store.js'
-import {channelTitle,emojisHere,serverChannels} from './model.js'
+import {channelTitle,emojisHere,nameOf,serverChannels} from './model.js'
 // Builds elements directly. Message text never becomes HTML.
 const rules=[
  [/^`([^`\n]+)`/,m=><code>{m[1]}</code>],
@@ -26,7 +26,7 @@ const rules=[
   const name=m[1].replace(/[.]+$/,'').toLowerCase()
   if(['everyone','here'].includes(name))return {node:<span class="mention me">@{name}</span>,size:name.length+1}
   const u=[...state.users.values()].find(u=>u.username===name)
-  return u&&{node:<span class={'mention'+(u.id===state.me?' me':'')} title={'@'+u.username}>@{u.display}</span>,size:name.length+1}
+  return u&&{node:<span class={'mention'+(u.id===state.me?' me':'')} title={'@'+u.username}>@{nameOf(u.id)}</span>,size:name.length+1}
  }]
 ]
 function Spoiler({children}){

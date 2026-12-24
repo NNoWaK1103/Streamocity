@@ -4,7 +4,7 @@ import WebSocket from 'ws'
 import {start} from './helpers.js'
 const N=+process.argv[2]||300,s=await start(),w=await s.world(),{db,ctx}=s.app
 const now=Date.now(),clients=[];let got=0,last=0,bytes=0
-db.tx(()=>{for(let i=0;i<N;i++){const id=db.id();db.run('insert into users(id,username,display,password,created) values(?,?,?,?,?)',id,'u'+i,'User '+i,'x',now);db.run('insert into members values(?,?,?)',w.server,id,now);clients.push({id,cookie:'openstream_session='+ctx.auth.issue(id)})}})
+db.tx(()=>{for(let i=0;i<N;i++){const id=db.id();db.run('insert into users(id,username,display,password,created) values(?,?,?,?,?)',id,'u'+i,'User '+i,'x',now);db.run('insert into members(server_id,user_id,joined) values(?,?,?)',w.server,id,now);clients.push({id,cookie:'openstream_session='+ctx.auth.issue(id)})}})
 const pct=(a,p)=>a.sort((x,y)=>x-y)[Math.floor((a.length-1)*p)].toFixed(1)
 let t=performance.now()
 await Promise.all(clients.map(c=>new Promise((ok,no)=>{const ws=c.ws=new WebSocket(s.base.replace('http','ws')+'/gateway',{origin:s.base,headers:{cookie:c.cookie}});ws.on('error',no);ws.on('message',d=>{bytes+=d.length;const type=d.subarray(9,16).toString();if(type==='ready",')ok();if(type==='message'){got++;last=performance.now()}if(type==='sync","')c.synced?.()})})))

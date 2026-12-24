@@ -7,7 +7,7 @@ import {goTo} from './messages.jsx'
 import {when} from './format.jsx'
 import {channelTitle} from './model.js'
 import {isBlocked} from './social.jsx'
-const Results=({list})=><ul class="results">{list.map(m=>{const x=state.channels.get(m.channel);return <li key={m.id}><button type="button" onClick={()=>goTo(m.channel,m.id)}><Avatar id={m.author} size="small"/><div><b>{nameOf(m.author)}</b> <time>{x&&(x.server?'#':'')+channelTitle(x)} · {when(m.time)}</time><p>{m.content||m.files?.map(f=>f.name).join(', ')}</p></div></button></li>})}</ul>
+const Results=({list})=><ul class="results">{list.map(m=>{const x=state.channels.get(m.channel);return <li key={m.id}><button type="button" onClick={()=>goTo(m.channel,m.id)}><Avatar id={m.author} size="small"/><div><b>{nameOf(m.author,x?.server??0)}</b> <time>{x&&(x.server?'#':'')+channelTitle(x)} · {when(m.time)}</time><p>{m.content||m.files?.map(f=>f.name).join(', ')}</p></div></button></li>})}</ul>
 function Search({c}){
  const [q,setQ]=useState(''),[r,setR]=useState(null),[busy,setBusy]=useState(false),base=c.server?`/servers/${c.server}`:`/channels/${c.id}`
  const run=async more=>{setBusy(true);try{const d=await call('GET',`${base}/search?q=${encodeURIComponent(q)}${more?'&before='+r.messages.at(-1).id:''}`);for(const u of d.users)if(!state.users.has(u.id))state.users.set(u.id,u);setR(more?{...d,messages:[...r.messages,...d.messages]}:d)}catch(e){toast(e.message)}setBusy(false)}

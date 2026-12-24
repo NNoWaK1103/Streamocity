@@ -45,7 +45,7 @@ export function push(ctx,{contact,allow,log=console.error}={}){
   pump()
  }
  ctx.pushTo=send
- const names=id=>ctx.getUser(id).display,clip=s=>[...s.replace(/\|\|[^]*?\|\|/g,'[spoiler]')].slice(0,180).join('')
+ const names=(id,server)=>server&&db.get('select nick from members where server_id=? and user_id=?',server,id)?.nick||ctx.getUser(id).display,clip=s=>[...s.replace(/\|\|[^]*?\|\|/g,'[spoiler]')].slice(0,180).join('')
  const wanting=channel=>{const c=db.get('select id,server_id,parent_id,thread_of,name from channels where id=?',channel);return {c,people:db.all(`select distinct user_id id from push where user_id in(select user_id from ${c.server_id?'members where server_id':'recipients where channel_id'}=?)`,c.server_id??c.id).map(r=>r.id).filter(u=>ctx.perms.channel(u,channel)&1)}}
  const ignores=(user,other)=>db.get("select 1 from relations where user_id=? and other_id=? and kind='block'",user,other)
  ctx.afterPost.push((m,targets)=>{
@@ -53,7 +53,7 @@ export function push(ctx,{contact,allow,log=console.error}={}){
   for(const u of people){
    if(u===m.author||ignores(u,m.author))continue
    const level=ctx.levelOf(u,c);if(level==='none'||level==='mentions'&&!targets.includes(u))continue
-   send(u,{title:c.server_id?`${names(m.author)} in #${c.name}`:names(m.author),body:clip(m.content)||'Sent a file',channel:c.id})
+   send(u,{title:c.server_id?`${names(m.author,c.server_id)} in #${c.name}`:names(m.author),body:clip(m.content)||'Sent a file',channel:c.id})
   }
  })
  ctx.onRing=(channel,from)=>{

@@ -1,3 +1,4 @@
+import {nameOf} from './model.js'
 import {useEffect,useRef,useState} from 'preact/hooks'
 import {state,set,useStore} from './store.js'
 import {emoji} from './emoji.js'
@@ -10,9 +11,9 @@ const paths={
 }
 export const Icon=({name,off})=><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d={paths[name]+(off?'M4 4l16 16':'')}/></svg>
 export const IconButton=({icon,label,off,...rest})=><button type="button" title={label} aria-label={label} {...rest} class={'icon-button '+(rest.class??'')}><Icon name={icon} off={off}/></button>
-export const nameOf=id=>state.users.get(id)?.display??'Unknown user'
+export {nameOf}
 export function Avatar({id,size='',status}){
- const u=state.users.get(id),name=u?.display??'?'
+ const u=state.users.get(id),name=u?nameOf(id):'?'
  return <span class={`avatar c${u?.color??0} ${size}`} aria-hidden="true">{u?.avatar?<img src={'/api/files/'+u.avatar} alt=""/>:[...name][0].toUpperCase()}{status&&<i class={'dot'+(state.online.has(id)?' '+(id===state.me?state.status:u?.status??'online'):'')}/>}</span>
 }
 export const initials=name=>name.split(/\s+/).slice(0,2).map(w=>[...w][0]).join('').toUpperCase()
