@@ -16,4 +16,8 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
+      - run: npm run build:chat
+      - name: Shipped bundle matches the source
+        run: git diff --exit-code -- chat/public
+      - run: npx playwright install --with-deps chromium
       - run: npm run test:chat
