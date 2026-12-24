@@ -63,6 +63,9 @@ Set `PUSH=1` to offer notifications while the app is closed, in browsers and in 
 ## Polls and voice messages
 The **⋯** button next to the message box creates a poll or records a voice message of up to 5 minutes. Votes are shown to other people only as totals, but whoever runs the server can read them in its database. A poll cannot be edited.
 
+## Events and forwarding
+**Events** at the top of a server's channel list plans something for a date, optionally in a voice channel. People who say they are going get a reminder when it starts. Events in a channel someone cannot see are hidden from them. **Forward** copies a message's text to another chat with the writer's name. It does not notify anyone it mentions, and leaves attachments behind.
+
 ## Moderation
 People who can remove members can also time someone out for 5 minutes to 4 weeks. During a timeout they can read, but not write, react or join voice, and leaving and rejoining does not end it. Administrators cannot be timed out. **Slow mode** makes people wait between messages in a channel and its threads.
 

@@ -3917,6 +3917,10 @@ alter table channels add column slow integer not null default 0;
 `, `
 create table polls(message_id integer primary key references messages on delete cascade,options text not null,multi integer not null,closes integer not null);
 create table votes(message_id integer not null references polls on delete cascade,user_id integer not null references users on delete cascade,option integer not null,primary key(message_id,user_id,option)) without rowid;create index votes_user on votes(user_id);
+`, `
+create table events(id integer primary key,server_id integer not null references servers on delete cascade,created_by integer not null references users,name text not null,details text not null,place integer references channels on delete set null,starts integer not null,told integer not null default 0);create index events_server on events(server_id,starts);create index events_told on events(told,starts);
+create table going(event_id integer not null references events on delete cascade,user_id integer not null references users on delete cascade,primary key(event_id,user_id)) without rowid;create index going_user on going(user_id);
+create table forwards(message_id integer primary key references messages on delete cascade,author_id integer not null references users);
 `];
 function open(path) {
   const db = new import_node_sqlite.DatabaseSync(path);
@@ -4367,7 +4371,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
     if (body.reply !== void 0) need(message(int(body.reply, "Reply"))?.channel_id === channel, 400, "That message is no longer here");
     const slow = db.get("select coalesce(p.slow,c.slow) n from channels c left join channels p on c.thread_of is not null and p.id=c.parent_id where c.id=?", channel).n;
     if (slow && !(bits & (P.MANAGE_MESSAGES | P.MANAGE_CHANNELS))) limits.take(`slow:${user}:${channel}`, 1, slow, (n) => `Slow mode is on. Wait ${n < 60 ? n + (n === 1 ? " second" : " seconds") : Math.ceil(n / 60) + (n <= 60 ? " minute" : " minutes")}.`);
-    const id = db.id(), targets = mentioned(content, channel, user);
+    const id = db.id(), targets = body.forward === void 0 ? mentioned(content, channel, user) : [];
     db.tx(() => {
       db.run("insert into messages(id,channel_id,author_id,content,reply_to,nonce) values(?,?,?,?,?,?)", id, channel, user, content, body.reply ?? null, nonce);
       for (const t of targets) db.run("insert into mentions(message_id,user_id,channel_id) values(?,?,?)", id, t, channel);
@@ -4600,6 +4604,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
     const m = visibleMessage(user, p.message, P.SEND);
     need(m.author_id === user, 403, "You can only edit your own messages");
     need(!db.get("select 1 from polls where message_id=?", m.id), 400, "A poll cannot be edited, because people may have voted");
+    need(!db.get("select 1 from forwards where message_id=?", m.id), 400, "A forwarded message cannot be edited");
     db.run("update messages set content=?,edited=? where id=?", text(body.content, "Message", { max: 4e3 }), Date.now(), m.id);
     const now = message(m.id);
     ctx.gateway.toChannel(m.channel_id, "edit", { id: m.id, channel: m.channel_id, content: now.content, edited: now.edited });
@@ -5157,6 +5162,7 @@ function push(ctx, { contact, allow, log = console.error } = {}) {
     for (const sub of db.all("select endpoint,p256dh,auth from push where user_id=?", user)) if (queue.length < 5e3) queue.push({ sub, data, ttl });
     pump();
   }
+  ctx.pushTo = send;
   const names = (id) => ctx.getUser(id).display, clip = (s) => [...s.replace(/\|\|[^]*?\|\|/g, "[spoiler]")].slice(0, 180).join("");
   const wanting = (channel) => {
     const c = db.get("select id,server_id,parent_id,thread_of,name from channels where id=?", channel);
@@ -5229,6 +5235,108 @@ function notify(ctx) {
   ctx.onServerDelete.push((id) => db.run("delete from notify where scope=? or scope in(select id from channels where server_id=?)", id, id));
   ctx.onLeave.push((user, server) => {
     if (server) db.run("delete from notify where user_id=? and (scope=? or scope in(select id from channels where server_id=?))", user, server, server);
+  });
+}
+
+// chat/server/events.js
+var YEAR = 366 * 864e5;
+var KEEP = 6 * 36e5;
+function events(ctx) {
+  const { db, route, limits, perms } = ctx;
+  const list = (server) => perms.memo("events" + server, () => db.all('select id,name,details,place,starts,created_by "by",(select json_group_array(user_id) from going where event_id=events.id) going from events where server_id=? and starts>? order by starts,id', server, Date.now() - KEEP).map((e) => ({ ...e, going: JSON.parse(e.going) })));
+  const seen = (user, e) => !e.place || !!(perms.channel(user, e.place) & P.VIEW);
+  ctx.extend.push((user, out) => {
+    for (const s of out.servers) s.events = list(s.id).filter((e) => seen(user, e));
+    return {};
+  });
+  let timer;
+  const wake = () => {
+    clearTimeout(timer);
+    if (ctx.closed) return;
+    const now = Date.now(), due = db.all("select id,server_id server,name,place,starts from events where told=0 and starts<=?", now);
+    if (due.length) db.run("update events set told=1 where told=0 and starts<=?", now);
+    db.run("delete from events where starts<?", now - 864e5);
+    for (const e of due) if (now - e.starts < 9e5) for (const { id } of db.all("select user_id id from going where event_id=?", e.id)) {
+      if (!seen(id, e)) continue;
+      const channel = e.place ?? db.all("select id from channels where server_id=? and kind='text' and thread_of is null order by position,id", e.server).find((c) => perms.channel(id, c.id) & P.VIEW)?.id;
+      ctx.gateway.toUsers([id], "event", { id: e.id, server: e.server, name: e.name, channel });
+      ctx.pushTo?.(id, { title: e.name, body: "Starting now", channel }, 900);
+    }
+    const next = db.get("select min(starts) t from events where told=0").t;
+    if (next) {
+      timer = setTimeout(wake, Math.min(Math.max(20, next - Date.now()), 36e5));
+      timer.unref();
+    }
+  };
+  setImmediate(wake);
+  const changed = (server) => {
+    perms.clear();
+    ctx.gateway.resync(ctx.gateway.membersOf(server));
+    wake();
+  };
+  const find = (user, id) => {
+    const e = db.get("select * from events where id=?", int(Number(id), "Event"));
+    need(e && perms.server(user, e.server_id) && seen(user, e), 404, "Event not found");
+    return e;
+  };
+  const mayChange = (user, e) => need(e.created_by === user || perms.server(user, e.server_id) & P.MANAGE_SERVER, 403, "Only the person who planned this can change it");
+  function read(user, server, b) {
+    const starts = int(b.starts, "Start time"), place = b.place ? int(b.place, "Voice channel") : null;
+    need(starts > Date.now() && starts < Date.now() + YEAR, 400, "Pick a time within the next year");
+    if (place) need(db.get("select 1 from channels where id=? and server_id=? and kind='voice'", place, server) && perms.channel(user, place) & P.VIEW, 400, "Pick a voice channel in this server");
+    return [text(b.name, "Name", { max: 80 }), text(b.details ?? "", "Details", { min: 0, max: 500 }), place, starts];
+  }
+  route("POST", "/servers/:server/events", ({ user, p, body }) => {
+    const server = Number(p.server);
+    perms.needServer(user, server, P.SEND);
+    limits.take("event:" + user, 10, 600);
+    const v = read(user, server, body), id = db.id();
+    need(db.get("select count(*) n from events where server_id=? and told=0", server).n < 50, 400, "This server already has 50 planned events");
+    db.tx(() => {
+      db.run("insert into events(id,server_id,created_by,name,details,place,starts) values(?,?,?,?,?,?,?)", id, server, user, ...v);
+      db.run("insert into going values(?,?)", id, user);
+    });
+    changed(server);
+    return { status: 201, body: { id } };
+  });
+  route("PATCH", "/events/:event", ({ user, p, body }) => {
+    const e = find(user, p.event);
+    mayChange(user, e);
+    perms.needServer(user, e.server_id, P.SEND);
+    db.run("update events set name=?,details=?,place=?,starts=?,told=0 where id=?", ...read(user, e.server_id, body), e.id);
+    changed(e.server_id);
+    return { body: {} };
+  });
+  route("DELETE", "/events/:event", ({ user, p }) => {
+    const e = find(user, p.event);
+    mayChange(user, e);
+    db.run("delete from events where id=?", e.id);
+    changed(e.server_id);
+    return { body: {} };
+  });
+  route("PUT", "/events/:event/going", ({ user, p, body }) => {
+    limits.take("going:" + user, 20, 60);
+    const e = find(user, p.event);
+    if (body.going === true) db.run("insert into going values(?,?) on conflict do nothing", e.id, user);
+    else db.run("delete from going where event_id=? and user_id=?", e.id, user);
+    changed(e.server_id);
+    return { body: {} };
+  });
+  ctx.onLeave.push((user, server) => server && db.run("delete from going where user_id=? and event_id in(select id from events where server_id=?)", user, server));
+  ctx.beforePost.push((user, _, body) => {
+    if (body.forward === void 0) return;
+    const m = ctx.visibleMessage(user, int(body.forward, "Message"));
+    need(m.content && !db.get("select 1 from polls where message_id=?", m.id), 400, "Only messages with text can be forwarded");
+    need(!body.files?.length && body.poll === void 0 && body.reply === void 0, 400, "Send that separately");
+    body.content = m.content;
+    body.source = db.get("select author_id a from forwards where message_id=?", m.id)?.a ?? m.author_id;
+  });
+  ctx.onPost.push((_, __, id, body) => {
+    if (body.forward !== void 0) db.run("insert into forwards values(?,?)", id, body.source);
+  });
+  ctx.decorate.push((rows) => {
+    const by = new Map(rows.map((m) => [m.id, m]));
+    for (const f of db.all("select f.message_id id,u.display name from forwards f join users u on u.id=f.author_id where message_id in(select value from json_each(?))", JSON.stringify([...by.keys()]))) by.get(f.id).forward = f.name;
   });
 }
 
@@ -5625,7 +5733,7 @@ function social(ctx) {
     need(!db.get("select 1 from servers where owner_id=?", user), 400, "Delete the servers you own first");
     const near = ctx.gateway.peersOf(user), old = db.all("select id from files where user_id=? and (kind='avatar' or kind='attachment' and message_id is null)", user);
     db.tx(() => {
-      for (const t of ["sessions", "members", "recipients", "reads", "mentions", "reactions", "notify", "votes"]) db.run(`delete from ${t} where user_id=?`, user);
+      for (const t of ["sessions", "members", "recipients", "reads", "mentions", "reactions", "notify", "votes", "going"]) db.run(`delete from ${t} where user_id=?`, user);
       db.run("delete from relations where user_id=?1 or other_id=?1", user);
       db.run("delete from invites where creator_id=?", user);
       for (const f of old) db.run("delete from files where id=?", f.id);
@@ -5658,6 +5766,7 @@ function createApp({ database = ":memory:", origin, open: openSignup = false, tr
   search(ctx);
   threads(ctx);
   polls(ctx);
+  events(ctx);
   notify(ctx);
   const pushes = push(ctx, { log, ...pushOptions });
   const files2 = /* @__PURE__ */ new Map();
