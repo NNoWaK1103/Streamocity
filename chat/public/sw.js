@@ -12,7 +12,7 @@ self.addEventListener('notificationclick',e=>{
 // The film's finished pieces are on disk (film.js puts them there). A piece that has not arrived yet is waited for.
 const MB=1<<20,types=['video/mp4','video/webm','video/x-matroska']
 self.addEventListener('fetch',e=>{
- const url=new URL(e.request.url),m=/^\/film\/([0-9a-f]{32}-(\d+))$/.exec(url.pathname)
+ const url=new URL(e.request.url),m=/^\/film\/(\d+-[0-9a-f]{64}-(\d+))$/.exec(url.pathname)
  if(m&&url.origin===self.location.origin&&e.request.destination==='video')e.respondWith(film(e.request,m[1],+m[2],url.searchParams.get('type')))
 })
 async function film(request,print,size,type){

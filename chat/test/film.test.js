@@ -67,7 +67,7 @@ test('a film can be watched while it is still arriving',{timeout:90000},async()=
  try{
   const w=await s.world(),page=async user=>{const c=await browser.newContext({viewport:{width:1100,height:760}}),[name,value]=user.cookie().split('=');await c.addCookies([{name,value,url:s.base,httpOnly:true,sameSite:'Strict'}]);const p=await c.newPage();p.setDefaultTimeout(20000);p.on('pageerror',e=>problems.push(e.message))
    // Holds the film back halfway until the test lets go.
-   await p.addInitScript(()=>{const {arrayBuffer}=Blob.prototype;let read=0;const gate=new Promise(r=>window.release=r);Blob.prototype.arrayBuffer=async function(){if(this.size===1<<20&&++read>8)await gate;return arrayBuffer.call(this)}})
+   await p.addInitScript(()=>{const {send}=RTCDataChannel.prototype,full=Object.getOwnPropertyDescriptor(RTCDataChannel.prototype,'bufferedAmount').get;let sent=0,held=true;window.release=()=>{held=false};RTCDataChannel.prototype.send=function(d){if(this.label==='film'&&d.byteLength)sent+=d.byteLength;return send.call(this,d)};Object.defineProperty(RTCDataChannel.prototype,'bufferedAmount',{get(){return this.label==='film'&&held&&sent>8<<20?1e9:full.call(this)}})})
    await p.goto(s.base);await p.getByRole('button',{name:'Lounge',exact:true}).click();await p.getByText('Voice connected').waitFor();return p}
   const a=await page(w.owner),b=await page(await s.user('ann',w.code));await a.getByLabel('Watch a file together',{exact:true}).first().setInputFiles({name:'early.webm',mimeType:'video/webm',buffer:data})
   await b.getByRole('button',{name:/Get it from owner/}).click();await a.locator('.party').getByRole('button',{name:'Send',exact:true}).click()
