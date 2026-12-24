@@ -41,3 +41,16 @@ for(const [size,view] of Object.entries(sizes))for(const colorScheme of ['dark',
   assert.deepEqual(found,[]);assert.deepEqual(s.errors,[])
  }finally{await browser.close();await s.stop()}
 })
+for(const colorScheme of ['dark','light'])test(`film night and message menu, ${colorScheme}: readable`,{timeout:60000},async()=>{
+ const s=await start({publicDir:'chat/public'}),browser=await chromium.launch({args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required']}),found=[]
+ try{
+  const w=await s.world(),ann=await s.user('ann',w.code);await ann.call('POST',`/channels/${w.general}/messages`,{content:'See #general, @owner'})
+  const page=async u=>{const c=await browser.newContext({viewport:{width:1000,height:700},colorScheme}),[name,value]=u.cookie().split('=');await c.addCookies([{name,value,url:s.base,httpOnly:true,sameSite:'Strict'}]);const p=await c.newPage();p.setDefaultTimeout(10000);await p.goto(s.base);await p.getByRole('log').getByText('See').waitFor();return p}
+  const check=async(p,where)=>{await p.waitForTimeout(350);await p.evaluate(axe);found.push(...await p.evaluate(async()=>(await axe.run(document,{runOnly:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']})).violations.map(v=>v.id+': '+v.nodes.slice(0,4).map(n=>n.target.join(' ')).join(' | '))).then(b=>b.map(x=>where+' > '+x)))}
+  const a=await page(w.owner),b=await page(ann),m=a.locator('.message',{hasText:'See'});await m.hover();await m.getByRole('button',{name:'More',exact:true}).click();await check(a,'menu');await a.keyboard.press('Escape')
+  for(const p of [a,b]){await p.getByRole('button',{name:'Lounge',exact:true}).click();await p.getByText('Voice connected').waitFor()}
+  await a.getByLabel('Watch a file together',{exact:true}).first().setInputFiles('fixtures/clock.webm');await b.getByRole('button',{name:/Get it from owner/}).waitFor();await check(b,'choose');await b.getByRole('button',{name:/Get it from owner/}).click()
+  const send=a.locator('.party').getByRole('button',{name:'Send',exact:true});await send.waitFor();await check(a,'asked');await check(b,'asking');await send.click();await b.getByText('This copy came from').waitFor();await check(b,'arrived')
+  assert.deepEqual(found,[]);assert.deepEqual(s.errors,[])
+ }finally{await browser.close();await s.stop()}
+})
