@@ -133,7 +133,17 @@ Voice, cameras and screens go directly between people, so the server carries onl
 - Voice targets 32 kbps of audio for each listener. `npm run bench:chat` measured about 45 kbps each on the wire with a constant tone, and about 5 kbps while muted.
 - The same test sent about 500 kbps for each viewer of the Movie preset, and nothing extra with no viewers. It uses a synthetic picture on one PC.
 - A screen is sent only to people who press **Watch**. Upload grows with each viewer.
-- Quality presets, sender limits and codec selection are shared with OpenStream. **Game** and **Full HD** are new and have not been measured for quality.
+- **Best picture** (the default codec choice) sends AV1 up to 720p30. When a very fast scene makes frames go missing, that viewer's stream changes to VP9 without interruption, and only then gets smaller. It returns to AV1 when things calm down. **Low power** prefers what the graphics hardware handles, which usually needs more upload for the same picture.
+- `npm run quality:chat` scores every received frame against the original (SSIM, 1 is identical). It takes about two minutes. One run in Chromium 161, encoding on the processor, with made-up scenes rather than real films:
+
+  | Film-like scene | VP8 | VP9 | AV1 |
+  |---|---|---|---|
+  | 480p at 350 kbps | 0.581 | 0.702 | 0.731 |
+  | 480p at 600 kbps (**Movie**) | 0.715 | 0.773 | 0.800 |
+  | 720p at 600 kbps (**Movie HD**) | 0.792 | 0.873 | 0.886 |
+
+  AV1 took 6 to 10 ms of processor time per frame for each viewer in that scene, VP8 4 to 9 ms. In the fastest scene AV1 fell to 10 frames a second at 480p and 600 kbps, while VP9 kept all 24. That is why the app changes codec. **Movie HD** suits calm films. For fast action choose **Movie** or **Motion**.
+- Quality presets and sender limits are shared with OpenStream. **Game** and **Full HD** are new and have not been measured for quality.
 - When a viewer's connection or computer cannot keep up, only that viewer's picture gets smaller, and it grows back when things improve. `npm run adapt:chat 350` measured this once with a demanding moving scene over a 350 kbps link shared with voice: a fixed 480p picture managed 0.6 frames per second, and adapting gave 427×240 at 17. The browser's own scaling gave 318×180 at 17. At 200 kbps none of them were watchable.
 - Viewers can choose **Picture options** on a stream. **Cleaner** and **Sharper** are OpenStream's display filters, run on the viewer's graphics card when the picture is enlarged. They add no upload. They are sharpening filters, not AI, and cannot restore detail that was never sent. **Original** is the default and leaves room for driver upscalers such as RTX video enhancement.
 - **Save my upload** in the sharing window lets viewers who turned on **Help pass streams on** (in Picture options) forward the stream to up to two others each. Forwarded streams are compressed a second time, so they can look slightly worse and arrive a little later. If a helper leaves, their viewers go back to the source. A helper could technically alter what they forward, so the stream always says who is passing it on. With three viewers on the Movie preset, one local run measured 610 kbps of upload for the sharer instead of 1,806. The two passed-on viewers saw 33 ms more delay and 1.5 dB lower PSNR (`npm run pass:chat`). Both settings are off by default.
