@@ -163,6 +163,16 @@ export function social(ctx){
   if(p.user!==user)audit(p.server,user,nick?'gave a nickname to':'cleared the nickname of',getUser(p.user).display)
   perms.clear();ctx.joined(p.server);return {body:{}}
  })
+ route('PUT','/servers/:server/owner',async({user,p,body})=>{
+  const owns=()=>db.get('select owner_id from servers where id=?',p.server)?.owner_id===user
+  perms.needServer(user,p.server,0);need(owns(),403,'Only the owner can do that')
+  limits.take('password:'+user,5,300);await ctx.auth.confirm(user,body.password)
+  const to=int(body.user,'Person')
+  // Checking the password takes a moment, so everything else is checked after it.
+  need(owns(),403,'Only the owner can do that');need(to!==user,400,'You already own this server');need(perms.server(to,p.server),404,'Member not found')
+  db.run('update servers set owner_id=? where id=?',to,p.server);db.run('delete from timeouts where server_id=? and user_id=?',p.server,to)
+  audit(p.server,user,'handed the server to',getUser(to).display);perms.clear();ctx.joined(p.server);return {body:{}}
+ })
  // --- Timeouts. One timer waits for whichever ends next, and gives those people their access back.
  let timer
  const wake=()=>{
@@ -212,10 +222,10 @@ export function social(ctx){
  route('DELETE','/me',async({user,body})=>{
   limits.take('password:'+user,5,300)
   await ctx.auth.confirm(user,body.password)
-  need(!db.get('select 1 from servers where owner_id=?',user),400,'Delete the servers you own first')
+  need(!db.get('select 1 from servers where owner_id=?',user),400,'Delete the servers you own first, or hand them to someone else')
   const near=ctx.gateway.peersOf(user),old=db.all("select id from files where user_id=? and (kind='avatar' or kind='attachment' and message_id is null)",user)
   db.tx(()=>{
-   for(const t of ['sessions','members','recipients','reads','mentions','reactions','notify','votes','going','totp','recovery'])db.run(`delete from ${t} where user_id=?`,user)
+   for(const t of ['sessions','members','recipients','reads','mentions','reactions','notify','votes','going','totp','recovery','saved'])db.run(`delete from ${t} where user_id=?`,user)
    db.run('delete from relations where user_id=?1 or other_id=?1',user);db.run('delete from invites where creator_id=?',user)
    for(const f of old)db.run('delete from files where id=?',f.id)
    db.run("update users set username=?,display='Deleted user',bio='',note='',status='online',avatar=null,password='deleted' where id=?",'deleted_'+user.toString(36),user)

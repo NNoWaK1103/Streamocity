@@ -65,6 +65,9 @@ create table webhooks(user_id integer primary key references users,channel_id in
 create table sounds(id integer primary key,server_id integer not null references servers on delete cascade,name text not null,file_id text not null);create index sounds_server on sounds(server_id);
 `,`
 alter table members add column nick text;
+`,`
+create table saved(user_id integer not null references users on delete cascade,message_id integer not null references messages on delete cascade,created integer not null,primary key(user_id,message_id)) without rowid;
+create index saved_message on saved(message_id);
 `]
 export function open(path){
  const db=new DatabaseSync(path)

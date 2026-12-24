@@ -3930,6 +3930,9 @@ create table webhooks(user_id integer primary key references users,channel_id in
 create table sounds(id integer primary key,server_id integer not null references servers on delete cascade,name text not null,file_id text not null);create index sounds_server on sounds(server_id);
 `, `
 alter table members add column nick text;
+`, `
+create table saved(user_id integer not null references users on delete cascade,message_id integer not null references messages on delete cascade,created integer not null,primary key(user_id,message_id)) without rowid;
+create index saved_message on saved(message_id);
 `];
 function open(path) {
   const db = new import_node_sqlite.DatabaseSync(path);
@@ -4526,7 +4529,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
   };
   route("DELETE", "/servers/:server/members/me", ({ user, p }) => {
     perms.needServer(user, p.server, 0);
-    need(db.get("select owner_id from servers where id=?", p.server).owner_id !== user, 400, "Owners cannot leave. Delete the server instead.");
+    need(db.get("select owner_id from servers where id=?", p.server).owner_id !== user, 400, "Owners cannot leave. Hand the server to someone else first, or delete it.");
     ctx.remove(user, p.server);
     return { body: {} };
   });
@@ -5264,6 +5267,43 @@ function search(ctx) {
   route("GET", "/channels/:channel/search", ({ user, p, query }) => {
     perms.needChannel(user, p.channel);
     return find(user, [p.channel], query);
+  });
+}
+
+// chat/server/keep.js
+var LIMIT = 500;
+function keep(ctx) {
+  const { db, perms, route, limits } = ctx;
+  ctx.extend.push((user) => ({ saved: db.all("select message_id id from saved where user_id=?", user).map((r) => r.id) }));
+  route("PUT", "/messages/:message/unread", ({ user, p }) => {
+    limits.take("unread:" + user, 30, 60);
+    const m = ctx.visibleMessage(user, p.message), before = m.id - 1;
+    db.run("insert into reads values(?,?,?) on conflict do update set message_id=excluded.message_id", user, m.channel_id, before);
+    const { n } = db.get("select count(*) n from mentions where user_id=? and channel_id=? and message_id>?", user, m.channel_id, before);
+    ctx.gateway.toUsers([user], "unread", { channel: m.channel_id, message: before, mentions: n });
+    return { body: {} };
+  });
+  route("PUT", "/messages/:message/saved", ({ user, p }) => {
+    limits.take("save:" + user, 60, 60);
+    const m = ctx.visibleMessage(user, p.message);
+    need(db.get("select count(*) n from saved where user_id=?", user).n < LIMIT, 400, `You can save at most ${LIMIT} messages`);
+    db.run("insert or ignore into saved values(?,?,?)", user, m.id, Date.now());
+    ctx.gateway.toUsers([user], "saved", { message: m.id, on: true });
+    return { body: {} };
+  });
+  route("DELETE", "/messages/:message/saved", ({ user, p }) => {
+    db.run("delete from saved where user_id=? and message_id=?", user, p.message);
+    ctx.gateway.toUsers([user], "saved", { message: p.message, on: false });
+    return { body: {} };
+  });
+  route("GET", "/saved", ({ user, query }) => {
+    limits.take("search:" + user, 20, 20);
+    const skip = query.has("skip") ? int(Number(query.get("skip")), "Skip", { max: LIMIT }) : 0, seen = /* @__PURE__ */ new Map(), visible = (c) => {
+      if (!seen.has(c)) seen.set(c, !!(perms.channel(user, c) & P.VIEW));
+      return seen.get(c);
+    };
+    const all = db.all("select m.* from saved s join messages m on m.id=s.message_id where s.user_id=? order by s.created desc,m.id desc", user).filter((m) => visible(m.channel_id)), messages = ctx.hydrate(all.slice(skip, skip + 25), user);
+    return { body: { messages, users: ctx.authors(messages), more: all.length > skip + 25 } };
   });
 }
 
@@ -6052,6 +6092,23 @@ function social(ctx) {
     ctx.joined(p.server);
     return { body: {} };
   });
+  route("PUT", "/servers/:server/owner", async ({ user, p, body }) => {
+    const owns = () => db.get("select owner_id from servers where id=?", p.server)?.owner_id === user;
+    perms.needServer(user, p.server, 0);
+    need(owns(), 403, "Only the owner can do that");
+    limits.take("password:" + user, 5, 300);
+    await ctx.auth.confirm(user, body.password);
+    const to = int(body.user, "Person");
+    need(owns(), 403, "Only the owner can do that");
+    need(to !== user, 400, "You already own this server");
+    need(perms.server(to, p.server), 404, "Member not found");
+    db.run("update servers set owner_id=? where id=?", to, p.server);
+    db.run("delete from timeouts where server_id=? and user_id=?", p.server, to);
+    audit(p.server, user, "handed the server to", getUser(to).display);
+    perms.clear();
+    ctx.joined(p.server);
+    return { body: {} };
+  });
   let timer;
   const wake = () => {
     clearTimeout(timer);
@@ -6128,10 +6185,10 @@ function social(ctx) {
   route("DELETE", "/me", async ({ user, body }) => {
     limits.take("password:" + user, 5, 300);
     await ctx.auth.confirm(user, body.password);
-    need(!db.get("select 1 from servers where owner_id=?", user), 400, "Delete the servers you own first");
+    need(!db.get("select 1 from servers where owner_id=?", user), 400, "Delete the servers you own first, or hand them to someone else");
     const near = ctx.gateway.peersOf(user), old = db.all("select id from files where user_id=? and (kind='avatar' or kind='attachment' and message_id is null)", user);
     db.tx(() => {
-      for (const t of ["sessions", "members", "recipients", "reads", "mentions", "reactions", "notify", "votes", "going", "totp", "recovery"]) db.run(`delete from ${t} where user_id=?`, user);
+      for (const t of ["sessions", "members", "recipients", "reads", "mentions", "reactions", "notify", "votes", "going", "totp", "recovery", "saved"]) db.run(`delete from ${t} where user_id=?`, user);
       db.run("delete from relations where user_id=?1 or other_id=?1", user);
       db.run("delete from invites where creator_id=?", user);
       for (const f of old) db.run("delete from files where id=?", f.id);
@@ -6163,6 +6220,7 @@ function createApp({ beat, patience = { request: 6e4, upload: 3e4 }, database = 
   const temporary = filesDir ? void 0 : (0, import_node_fs2.mkdtempSync)((0, import_node_path2.join)((0, import_node_os.tmpdir)(), "openstream-chat-"));
   const uploads = files(ctx, { dir: filesDir ?? temporary, maxFile, quota, idle: patience.upload });
   search(ctx);
+  keep(ctx);
   threads(ctx);
   polls(ctx);
   events(ctx);
@@ -6334,7 +6392,7 @@ var NAME = /^openstream-(auto|manual)-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d$/;
 var PART = /^openstream-(auto|manual)-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.part$/;
 var backups = (dir, kind) => (0, import_node_fs3.existsSync)(dir) ? (0, import_node_fs3.readdirSync)(dir).filter((n) => NAME.test(n) && (!kind || n.startsWith(`openstream-${kind}-`))).sort((a, b) => a.slice(-19) < b.slice(-19) ? -1 : 1) : [];
 var age = (name, now = Date.now()) => now - Date.parse(name.slice(-19).replace(/T(\d\d)-(\d\d)-(\d\d)$/, "T$1:$2:$3Z"));
-async function backup(data, dir, { kind = "manual", keep, now = /* @__PURE__ */ new Date() } = {}) {
+async function backup(data, dir, { kind = "manual", keep: keep2, now = /* @__PURE__ */ new Date() } = {}) {
   const live = (0, import_node_path3.join)(data, "chat.db");
   if (!(0, import_node_fs3.existsSync)(live)) throw Error("No database found in " + data);
   const name = `openstream-${kind}-${now.toISOString().slice(0, 19).replaceAll(":", "-")}`, final = (0, import_node_path3.join)(dir, name), part = final + ".part";
@@ -6376,7 +6434,7 @@ async function backup(data, dir, { kind = "manual", keep, now = /* @__PURE__ */ 
     copy.close();
   }
   (0, import_node_fs3.renameSync)(part, final);
-  if (keep) for (const n of backups(dir, kind).slice(0, -keep)) (0, import_node_fs3.rmSync)((0, import_node_path3.join)(dir, n), { recursive: true });
+  if (keep2) for (const n of backups(dir, kind).slice(0, -keep2)) (0, import_node_fs3.rmSync)((0, import_node_path3.join)(dir, n), { recursive: true });
   return { path: final, files: files2, missing };
 }
 function daily(dir, run = () => (0, import_node_child_process.spawn)(process.execPath, [process.argv[1], "backup", "--auto"], { stdio: "inherit", windowsHide: true })) {
@@ -6423,7 +6481,7 @@ Two-step sign-in is off for them. Ask them to sign in and change it. Restart the
 async function runBackup(arg) {
   const auto = arg === "--auto", dir = auto ? BACKUP_DIR : arg || BACKUP_DIR;
   if (!dir) throw Error("Give a folder for the backup, or set BACKUP_DIR");
-  const keep = Math.max(1, Math.trunc(+BACKUP_KEEP) || 7), r = await backup(DATA, dir, auto ? { kind: "auto", keep } : {});
+  const keep2 = Math.max(1, Math.trunc(+BACKUP_KEEP) || 7), r = await backup(DATA, dir, auto ? { kind: "auto", keep: keep2 } : {});
   console.log(`Backed up to ${r.path} with ${r.files} files${r.missing ? `. ${r.missing} files were missing or deleted meanwhile` : ""}`);
 }
 async function main() {

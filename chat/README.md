@@ -83,6 +83,10 @@ Click a name in the member list to open a profile. On your own you can set a nic
 ## Getting around
 Press **Ctrl+K** to jump to any channel or conversation. Type `#` to link a channel. **Copy link** on a message gives an address that opens it, but only for people who can already see that channel. The **@** button lists everything that mentioned you.
 
+On a message, the bookmark saves it to a private list behind the bookmark button on the left. **Mark as unread from here** keeps a channel unread, on all your devices, until you open it again.
+
+While watching a stream, **Pop out** opens it in a small window that stays on top while you read other channels. Firefox has its own button for this instead.
+
 ## Polls and voice messages
 The **⋯** button next to the message box creates a poll or records a voice message of up to 5 minutes. Votes are shown to other people only as totals, but whoever runs the server can read them in its database. A poll cannot be edited.
 
@@ -105,7 +109,7 @@ curl -H 'Content-Type: application/json' -d '{"content":"Backup finished"}' http
 For GitHub, add `/github` to the address, choose the `application/json` content type, and pick the events. Pushes, pull requests, issues, releases and failed workflows are shown. Webhooks cannot mention `@everyone`.
 
 ## Moderation
-People who can remove members can also time someone out for 5 minutes to 4 weeks. During a timeout they can read, but not write, react or join voice, and leaving and rejoining does not end it. Administrators cannot be timed out. **Slow mode** makes people wait between messages in a channel and its threads.
+The owner can hand a server to another member under **Server settings > Overview**, which needs their password. People who can remove members can also time someone out for 5 minutes to 4 weeks. During a timeout they can read, but not write, react or join voice, and leaving and rejoining does not end it. Administrators cannot be timed out. **Slow mode** makes people wait between messages in a channel and its threads.
 
 ## Files
 Large PNG, JPEG and WebP pictures are resized to 2048 pixels before upload. JPEG photos are always redrawn, which removes location and camera details. Other files are sent unchanged and keep any details stored inside them. The server decides a file's type from its contents, and unknown types always download instead of opening. Attachments follow the permissions of their channel.

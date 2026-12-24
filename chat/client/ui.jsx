@@ -3,7 +3,7 @@ import {useEffect,useRef,useState} from 'preact/hooks'
 import {state,set,useStore} from './store.js'
 import {emoji} from './emoji.js'
 const paths={
- plus:'M12 5v14M5 12h14',close:'M6 6l12 12M18 6L6 18',hash:'M5 9h14M5 15h14M10 4L8 20M16 4l-2 16',voice:'M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 010 7M19 6a8.500 8.500 0 010 12',lock:'M6 11h12v9H6zM8 11V8a4 4 0 018 0v3',
+ plus:'M12 5v14M5 12h14',save:'M7 4h10v16l-5-4-5 4z',unread:'M20 11v7H4V6h9M4 7l8 6 3-2M19 3a2 2 0 100 4 2 2 0 000-4z',pop:'M20 11V5H3v14h7M13 14h8v6h-8z',close:'M6 6l12 12M18 6L6 18',hash:'M5 9h14M5 15h14M10 4L8 20M16 4l-2 16',voice:'M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 010 7M19 6a8.500 8.500 0 010 12',lock:'M6 11h12v9H6zM8 11V8a4 4 0 018 0v3',
  gear:'M12 9a3 3 0 100 6 3 3 0 000-6zM12 2v3M12 19v3M4.900 4.900L7 7M17 17l2.100 2.100M2 12h3M19 12h3M4.900 19.100L7 17M17 7l2.100-2.100',users:'M9 11a3.500 3.500 0 100-7 3.500 3.500 0 000 7zM2 20c0-4 3-6 7-6s7 2 7 6M16 4.500a3.500 3.500 0 010 6.500M18 14.500c2.500.7 4 2.500 4 5.500',
  smile:'M12 3a9 9 0 100 18 9 9 0 000-18zM8 14c1 2 2.500 3 4 3s3-1 4-3M9 9.500v.5M15 9.500v.5',reply:'M9 7L4 12l5 5M4 12h10c4 0 6 2 6 6',edit:'M4 20l1-4L16 5l3 3L8 19zM14 7l3 3',trash:'M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13',pin:'M9 4h6l-1 6 3 3H7l3-3zM12 13v7',
  menu:'M4 6h16M4 12h16M4 18h16',send:'M4 12l16-8-5 16-4-6zM11 14l9-10',chat:'M4 5h16v11H9l-5 4z',link:'M10 14a4 4 0 006 0l3-3a4 4 0 00-6-6l-1 1M14 10a4 4 0 00-6 0l-3 3a4 4 0 006 6l1-1',down:'M6 9l6 6 6-6',exit:'M14 4H5v16h9M10 12h11M17 8l4 4-4 4',copy:'M9 9h11v11H9zM15 9V4H4v11h5',check:'M5 13l4 4L19 7',

@@ -38,7 +38,7 @@ test('events and forwarding in the interface',{timeout:40000},async()=>{
   assert.equal(s.app.db.get('select starts from events').starts,Date.UTC(y,0,16,1,30),'the time is read in the local zone')
   await b.getByRole('button',{name:/Events.*Movie night/}).click();await b.getByRole('button',{name:'I am going'}).click();await a.getByText('2 going').waitFor();if(shots)await b.screenshot({path:shots+'/events.png'});await b.getByRole('button',{name:'Close',exact:true}).click()
   s.app.db.run('update events set starts=?',Date.now()+300);await ann.call('PUT',`/events/${s.app.db.get('select id from events').id}/going`,{going:true});await b.getByText('Movie night is starting now').waitFor()
-  await w.owner.call('POST',`/channels/${w.general}/messages`,{content:'Bring snacks'});const m=b.locator('.message',{hasText:'Bring snacks'});await m.hover();await m.getByRole('button',{name:'Forward'}).click();await b.getByRole('dialog').getByRole('button',{name:'Forward'}).click();await b.getByText('Forwarded from owner').waitFor()
+  await w.owner.call('POST',`/channels/${w.general}/messages`,{content:'Bring snacks'});const m=b.locator('.message',{hasText:'Bring snacks'});await m.hover();await m.getByRole('button',{name:'More',exact:true}).click();await m.getByRole('button',{name:'Forward'}).click();await b.getByRole('dialog').getByRole('button',{name:'Forward'}).click();await b.getByText('Forwarded from owner').waitFor()
   assert.deepEqual(problems,[]);assert.deepEqual(s.errors,[])
  }finally{await browser.close();await s.stop()}
 })

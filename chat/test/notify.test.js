@@ -25,7 +25,7 @@ test('a muted channel stays quiet but still shows mentions',{timeout:40000},asyn
   const c=await browser.newContext(),[name,value]=ann.cookie().split('=');await c.addCookies([{name,value,url:s.base,httpOnly:true,sameSite:'Strict'}])
   const p=await c.newPage();p.setDefaultTimeout(6000);p.on('pageerror',e=>problems.push(e.message));await p.goto(s.base)
   const row=p.locator('.row',{hasText:'busy'}),say=content=>w.owner.call('POST',`/channels/${other}/messages`,{content});await row.getByRole('button').first().click();await p.getByRole('heading',{name:'busy',exact:true}).first().waitFor()
-  await p.getByRole('button',{name:'Notifications',exact:true}).click();await p.getByLabel('Nothing').check();await p.getByLabel('For how long').selectOption('60');await p.getByRole('button',{name:'Save'}).click();await p.locator('[aria-label=Notifications][aria-pressed=true]').waitFor()
+  await p.getByRole('button',{name:'Notifications',exact:true}).click();await p.getByLabel('Nothing').check();await p.getByLabel('For how long').selectOption('60');await p.getByRole('button',{name:'Save',exact:true}).click();await p.locator('[aria-label=Notifications][aria-pressed=true]').waitFor()
   await p.locator('.row',{hasText:'general'}).getByRole('button').first().click();await p.getByRole('heading',{name:'general',exact:true}).first().waitFor()
   await say('chatter');await w.owner.call('POST',`/channels/${w.general}/messages`,{content:'marker'});await p.getByRole('log').getByText('marker').waitFor();assert.equal(await p.locator('.row.unread',{hasText:'busy'}).count(),0)
   await say('hey @ann');await row.locator('.badge').waitFor()
