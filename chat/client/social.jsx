@@ -62,8 +62,9 @@ function Roles({sid}){
 }
 function useLoad(path){const [d,setD]=useState(null),load=()=>call('GET',path).then(setD,e=>toast(e.message));useEffect(()=>{load()},[path]);return [d,load]}
 function Bans({sid}){const [d,load]=useLoad(`/servers/${sid}/bans`);return !d?<p class="dim">Loading…</p>:!d.bans.length?<p class="dim">Nobody is banned.</p>:<ul class="rows">{d.bans.map(b=><li key={b.id}><span><b>{b.display}</b> <small>@{b.username} {b.reason&&'· '+b.reason}</small></span><button type="button" onClick={async()=>{await attempt('DELETE',`/servers/${sid}/bans/${b.id}`);load()}}>Unban</button></li>)}</ul>}
+function Invites({sid}){const [d,load]=useLoad(`/servers/${sid}/invites`);return !d?<p class="dim">Loading…</p>:!d.invites.length?<p class="dim">No active invites.</p>:<ul class="rows">{d.invites.map(i=><li key={i.code}><span><b>{i.code}</b> <small>by {i.who} · used {i.uses}{i.max?` of ${i.max}`:''} · {i.expires?'expires '+full(i.expires):'never expires'}</small></span><button type="button" onClick={async()=>{await attempt('DELETE',`/servers/${sid}/invites/${i.code}`);load()}}>Cancel</button></li>)}</ul>}
 function Audit({sid}){const [d]=useLoad(`/servers/${sid}/audit`);return !d?<p class="dim">Loading…</p>:!d.entries.length?<p class="dim">Role and moderation changes appear here.</p>:<ul class="rows">{d.entries.map((e,i)=><li key={i}><span><b>{e.who}</b> {e.action} <b>{e.detail}</b></span><time>{full(e.time)}</time></li>)}</ul>}
-serverTabs.push({name:'Roles',Body:Roles,when:s=>can(s,P.MANAGE_ROLES)},{name:'Bans',Body:Bans,when:s=>can(s,P.BAN)},{name:'Activity',Body:Audit,when:s=>can(s,P.MANAGE_SERVER)})
+serverTabs.push({name:'Invites',Body:Invites},{name:'Roles',Body:Roles,when:s=>can(s,P.MANAGE_ROLES)},{name:'Bans',Body:Bans,when:s=>can(s,P.BAN)},{name:'Activity',Body:Audit,when:s=>can(s,P.MANAGE_SERVER)})
 function Overrides({c}){
  useStore()
  const x=server(c.server),[d,load]=useLoad(`/channels/${c.id}/overrides`),[role,setRole]=useState(x.roles.find(r=>r.everyone).id)

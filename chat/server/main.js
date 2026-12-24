@@ -1,9 +1,25 @@
-import {mkdirSync} from 'node:fs'
+import {existsSync,mkdirSync} from 'node:fs'
+import {randomBytes} from 'node:crypto'
 import {join} from 'node:path'
 import {createApp} from './app.js'
+import {open} from './db.js'
+import {hashPassword} from './auth.js'
 import {stunServer} from './stun.js'
 const {PORT=4790,HOST='127.0.0.1',ORIGIN,DATA='chat-data',OPEN_REGISTRATION,TRUST_PROXY,ICE_SERVERS,TURN_URLS,TURN_SECRET,STUN_PORT=ORIGIN?'3478':'0',VOICE_LIMIT='10',MAX_UPLOAD_MB='25',USER_QUOTA_MB='2048'}=process.env
+// Run on the server computer: node chat/host.cjs reset-password NAME
+async function resetPassword(name){
+ const path=join(DATA,'chat.db')
+ if(!name||!existsSync(path))throw Error(name?'No database found in '+DATA:'Give a username')
+ const db=open(path),user=db.get('select id from users where username=?',name)
+ try{
+  if(!user)throw Error('Nobody uses that username')
+  const password=randomBytes(12).toString('base64url'),hash=await hashPassword(password)
+  db.tx(()=>{db.run('update users set password=? where id=?',hash,user.id);db.run('delete from sessions where user_id=?',user.id)})
+  console.log(`Temporary password for ${name}: ${password}\nAsk them to sign in and change it. Restart the server to disconnect devices that are still online.`)
+ }finally{db.close()}
+}
 async function main(){
+ if(process.argv[2]==='reset-password')return resetPassword(process.argv[3])
  if(!ORIGIN&&!['127.0.0.1','localhost','::1'].includes(HOST)){
   console.error('Set ORIGIN to the public address (for example https://chat.example.com) before listening on '+HOST)
   process.exit(1)

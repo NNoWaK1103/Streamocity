@@ -14,8 +14,8 @@ export function build({db,perms,auth,limits,config}){
  function snapshot(user){
   const servers=db.all('select s.id,s.name,s.icon,s.owner_id owner from servers s join members m on m.server_id=s.id where m.user_id=? order by m.joined,s.id',user).map(s=>({...s,
    perms:perms.server(user,s.id),
-   roles:db.all('select id,name,color,position,perms,everyone from roles where server_id=? order by position desc,id',s.id),
-   members:db.all('select m.user_id id,m.joined,(select json_group_array(role_id) from member_roles r where r.server_id=m.server_id and r.user_id=m.user_id) roles from members m where server_id=?',s.id).map(m=>({...m,roles:JSON.parse(m.roles)}))
+   roles:perms.memo('roles'+s.id,()=>db.all('select id,name,color,position,perms,everyone from roles where server_id=? order by position desc,id',s.id)),
+   members:perms.memo('members'+s.id,()=>db.all('select m.user_id id,m.joined,(select json_group_array(role_id) from member_roles r where r.server_id=m.server_id and r.user_id=m.user_id) roles from members m where server_id=?',s.id).map(m=>({...m,roles:JSON.parse(m.roles)})))
   }))
   const rows=db.all('select id,server_id server,kind,name,topic,parent_id parent,position,last_message last from channels where server_id in(select server_id from members where user_id=?1) or id in(select channel_id from recipients where user_id=?1) order by position,id',user)
   const reads=new Map(db.all('select channel_id,message_id from reads where user_id=?',user).map(r=>[r.channel_id,r.message_id]))

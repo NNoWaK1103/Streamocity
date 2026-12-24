@@ -15,7 +15,7 @@ export function social(ctx){
   return {relations}
  })
  const other=(user,id)=>{need(id!==user&&getUser(id),404,'User not found');return id}
- const refresh=(...ids)=>ctx.gateway.resync(ids)
+ const refresh=(...ids)=>{perms.clear();ctx.gateway.resync(ids)}
  route('POST','/friends',({user,body})=>{
   limits.take('friend:'+user,20,600)
   const name=text(body.username,'Username',{max:33}).replace(/^@/,''),id=db.get('select id from users where username=?',name)?.id
@@ -73,11 +73,6 @@ export function social(ctx){
   const left=recipients(p.channel)
   if(!left.length){for(const f of ctx.onChannelDelete)f(p.channel);db.run('delete from channels where id=?',p.channel)}
   perms.clear();for(const f of ctx.onLeave)f(user);refresh(user,...left);return {body:{}}
- })
- ctx.beforePost.push((user,channel)=>{
-  if(db.get('select kind from channels where id=?',channel).kind!=='dm')return
-  const them=recipients(channel).find(u=>u!==user)
-  need(!them||!blocked(user,them),403,'You cannot message this person')
  })
 
  // --- Roles. Nobody can touch a role at or above their own, or hand out a permission they lack.
@@ -162,7 +157,7 @@ export function social(ctx){
  route('PUT','/servers/:server/bans/:user',({user,p,body})=>{
   target(user,p.server,p.user,P.BAN);need(perms.server(p.user,p.server),404,'Member not found')
   const reason=text(body.reason??'','Reason',{min:0,max:200})
-  db.tx(()=>{db.run('insert or replace into bans values(?,?,?)',p.server,p.user,reason);audit(p.server,user,'banned',getUser(p.user).display+(reason?' · '+reason:''))})
+  db.tx(()=>{db.run('insert or replace into bans values(?,?,?)',p.server,p.user,reason);db.run('delete from invites where server_id=? and creator_id=?',p.server,p.user);audit(p.server,user,'banned',getUser(p.user).display+(reason?' · '+reason:''))})
   ctx.remove(p.user,p.server);return {body:{}}
  })
  route('DELETE','/servers/:server/bans/:user',({user,p})=>{
@@ -171,5 +166,29 @@ export function social(ctx){
   return {body:{}}
  })
  route('GET','/servers/:server/bans',({user,p})=>{perms.needServer(user,p.server,P.BAN);return {body:{bans:db.all(`select ${publicUser},reason from bans join users on id=user_id where server_id=?`,p.server)}}})
+ // --- Invites. People manage their own, and server managers manage all of them.
+ route('GET','/servers/:server/invites',({user,p})=>{
+  const all=perms.needServer(user,p.server,0)&P.MANAGE_SERVER
+  return {body:{invites:db.all('select code,creator_id creator,u.display who,expires,max_uses max,uses from invites join users u on u.id=creator_id where server_id=? and (expires is null or expires>?) and (max_uses is null or uses<max_uses) and (?=1 or creator_id=?)',p.server,Date.now(),all?1:0,user)}}
+ })
+ route('DELETE','/servers/:server/invites/:code',({user,p})=>{
+  const all=perms.needServer(user,p.server,0)&P.MANAGE_SERVER
+  need(db.run('delete from invites where server_id=? and code=? and (?=1 or creator_id=?)',p.server,p.code,all?1:0,user).changes,404,'Invite not found');return {body:{}}
+ })
+ // --- Deleting an account keeps conversations readable but removes the person from them.
+ route('DELETE','/me',async({user,body})=>{
+  limits.take('password:'+user,5,300)
+  await ctx.auth.confirm(user,body.password)
+  need(!db.get('select 1 from servers where owner_id=?',user),400,'Delete the servers you own first')
+  const near=ctx.gateway.peersOf(user),old=db.all("select id from files where user_id=? and (kind='avatar' or message_id is null)",user)
+  db.tx(()=>{
+   for(const t of ['sessions','members','recipients','reads','mentions','reactions'])db.run(`delete from ${t} where user_id=?`,user)
+   db.run('delete from relations where user_id=?1 or other_id=?1',user);db.run('delete from invites where creator_id=?',user)
+   for(const f of old)if(!db.get('select 1 from servers where icon=?',f.id))db.run('delete from files where id=?',f.id)
+   db.run("update users set username=?,display='Deleted user',bio='',avatar=null,password='deleted' where id=?",'deleted_'+user.toString(36),user)
+  })
+  ctx.eraseFiles(old.filter(f=>!db.get('select 1 from files where id=?',f.id)))
+  ctx.gateway.drop(user);refresh(...near);return {token:'',body:{}}
+ })
  route('GET','/servers/:server/audit',({user,p})=>{perms.needServer(user,p.server,P.MANAGE_SERVER);return {body:{entries:db.all('select u.display who,action,detail,time from audit join users u on u.id=user_id where server_id=? order by audit.id desc limit 100',p.server)}}})
 }
