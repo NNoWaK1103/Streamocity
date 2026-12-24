@@ -1,5 +1,6 @@
 import {useState} from 'preact/hooks'
 import {state} from './store.js'
+import {emojisHere} from './model.js'
 // Builds elements directly. Message text never becomes HTML.
 const rules=[
  [/^`([^`\n]+)`/,m=><code>{m[1]}</code>],
@@ -12,6 +13,7 @@ const rules=[
   let url=m[0].replace(/[.,!?;:'"]+$/,'');if(url.endsWith(')')&&!url.includes('('))url=url.slice(0,-1)
   return {node:<a href={url} target="_blank" rel="noopener noreferrer nofollow">{url}</a>,size:url.length}
  }],
+ [/^:([a-z0-9_]{2,32}):/i,m=>{const e=emojisHere().find(e=>e.name===m[1].toLowerCase());return e&&<img class="emoji" src={'/api/files/'+e.file} alt={`:${e.name}:`} title={`:${e.name}:`}/>}],
  [/^@([a-z0-9_.]{2,32})/i,(m,prev)=>{
   if(/[\w.@]$/.test(prev))return
   const name=m[1].replace(/[.]+$/,'').toLowerCase()
@@ -28,7 +30,7 @@ export function inline(text){
  const out=[];let plain='',i=0
  while(i<text.length){
   // Skip straight to the next character that could start a rule.
-  if(!'`*_~|h@'.includes(text[i])){plain+=text[i++];continue}
+  if(!'`*_~|h@:'.includes(text[i])){plain+=text[i++];continue}
   const rest=text.slice(i);let hit
   for(const [re,make] of rules){
    const m=re.exec(rest);if(!m)continue
@@ -42,6 +44,7 @@ export function inline(text){
 }
 export function Rich({text}){
  const emoji=text.length<60&&/^(?:\p{RGI_Emoji}|\s)+$/v.test(text)&&[...text.matchAll(/\p{RGI_Emoji}/gv)].length<=8
+ if(/^(?::[a-z0-9_]{2,32}:\s*){1,8}$/i.test(text)&&[...text.matchAll(/:([a-z0-9_]{2,32}):/gi)].every(m=>emojisHere().some(e=>e.name===m[1].toLowerCase())))return <div class="rich jumbo">{inline(text)}</div>
  if(emoji)return <div class="rich jumbo">{text}</div>
  const parts=text.split(/```(?:[\w+-]*\n)?([^]*?)```/g)
  return <div class="rich">{parts.map((p,i)=>{

@@ -34,6 +34,9 @@ Every app shows the web client served by your server, so they all update togethe
 
 Apps ask for a server address or invite link, and require HTTPS except on the same computer. Builds are not signed with a release key, so Windows and Android warn before installing. Android message notifications arrive only while the app is still running, because there is no push service.
 
+## Threads, emoji and status
+A thread starts from one message and always has its channel's permissions. Server managers can add custom emoji, used as `:name:` in that server's messages. **Invisible** shows you as offline to everyone else, although sending or typing still reveals that you are here. **Do not disturb** silences notifications and incoming call alerts.
+
 ## Files
 Large PNG, JPEG and WebP pictures are resized to 2048 pixels before upload. JPEG photos are always redrawn, which removes location and camera details. Other files are sent unchanged and keep any details stored inside them. The server decides a file's type from its contents, and unknown types always download instead of opening. Attachments follow the permissions of their channel.
 

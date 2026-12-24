@@ -37,6 +37,10 @@ create trigger messages_fts_add after insert on messages begin insert into messa
 create trigger messages_fts_remove after delete on messages begin insert into messages_fts(messages_fts,rowid,content) values('delete',old.id,old.content);end;
 create trigger messages_fts_edit after update of content on messages begin insert into messages_fts(messages_fts,rowid,content) values('delete',old.id,old.content);insert into messages_fts(rowid,content) values(new.id,new.content);end;
 insert into messages_fts(messages_fts) values('rebuild');
+`,`
+alter table channels add column thread_of integer;create unique index channels_thread on channels(thread_of) where thread_of is not null;create index channels_parent on channels(parent_id);
+alter table users add column status text not null default 'online';alter table users add column note text not null default '';
+create table emojis(id integer primary key,server_id integer not null references servers on delete cascade,name text not null,file_id text not null,unique(server_id,name));
 `]
 export function open(path){
  const db=new DatabaseSync(path)

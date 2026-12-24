@@ -5,7 +5,7 @@ import {attempt,call,discard,load,markRead,newer,older,post,typing} from './api.
 import {Rich,day,full,time,when} from './format.jsx'
 import {Avatar,EmojiPicker,Icon,IconButton,confirmModal,nameOf} from './ui.jsx'
 import {emoji,quick} from './emoji.js'
-import {P,can,roleColor,channelTitle} from './model.js'
+import {P,can,roleColor,channelTitle,emojisHere} from './model.js'
 import {slots} from './slots.js'
 export const extras={composer:[],body:[]}
 const react=(m,e,mine)=>attempt(mine?'DELETE':'PUT',`/messages/${m.id}/reactions/${encodeURIComponent(e)}`)
@@ -16,7 +16,7 @@ function EditBox({m}){
  return <div class="editor"><textarea ref={ref} defaultValue={m.content} maxlength="4000" aria-label="Edit message" onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();set({editing:0})}else if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();save()}}}/>
   <small><button type="button" class="text" onClick={save}>Save</button> · <button type="button" class="text" onClick={()=>set({editing:0})}>Cancel</button></small></div>
 }
-const Message=memo(function Message({m,joined,editing,author,color,manage,write,mine,highlight,jump,sid,hidden}){
+const Message=memo(function Message({m,joined,editing,author,color,manage,write,mine,highlight,jump,sid,hidden,inThread}){
  const [picking,setPicking]=useState(false),[shown,setShown]=useState(false)
  if(hidden&&!shown)return <li id={'m'+m.id} class="message"><span/><button type="button" class="text" onClick={()=>setShown(true)}>Blocked message. Show it</button></li>
  return <li id={'m'+m.id} class={`message${joined?' joined':''}${highlight?' hit':''}${picking?' active':''}`}>
@@ -33,6 +33,7 @@ const Message=memo(function Message({m,joined,editing,author,color,manage,write,
    {write&&quick.slice(0,3).map(e=><button type="button" class="icon-button" key={e} aria-label={'React '+e} onClick={()=>react(m,e,m.reactions.find(r=>r.emoji===e)?.mine)}>{e}</button>)}
    {write&&<IconButton icon="smile" label="Add reaction" onClick={()=>setPicking(!picking)}/>}
    {write&&<IconButton icon="reply" label="Reply" onClick={()=>{set({reply:m});document.querySelector('.composer textarea')?.focus()}}/>}
+   {write&&sid&&!inThread&&!m.thread&&<IconButton icon="thread" label="Start thread" onClick={()=>slots.startThread(m)}/>}
    {mine&&write&&<IconButton icon="edit" label="Edit" onClick={()=>set({editing:m.id})}/>}
    {manage&&<IconButton icon="pin" label={m.pinned?'Unpin':'Pin'} onClick={()=>attempt('PUT',`/messages/${m.id}/pin`,{pinned:!m.pinned})}/>}
    {(mine||manage==='all')&&<IconButton icon="trash" label="Delete" class="red" onClick={()=>removeMessage(m)}/>}
@@ -79,7 +80,7 @@ export function Messages({channel}){
   if(fresh)rows.push(<li class="day" key={'d'+m.id}><span>{day(m.time)}</span></li>)
   const unread=!split&&box.divider&&m.id>box.divider&&m.author!==s.me
   if(unread){split=true;if(prev)rows.push(<li class="day new" key="new"><span>New</span></li>)}
-  rows.push(<Message key={m.id} m={m} joined={!fresh&&!unread&&!m.reply&&prev.author===m.author&&m.time-prev.time<300000} editing={s.editing===m.id} author={nameOf(m.author)} color={roleColor(channel.server,m.author)} manage={manage} write={write} mine={m.author===s.me} sid={channel.server} hidden={s.relations?.get(m.author)==='block'}
+  rows.push(<Message key={m.id} m={m} joined={!fresh&&!unread&&!m.reply&&prev.author===m.author&&m.time-prev.time<300000} editing={s.editing===m.id} author={nameOf(m.author)} color={roleColor(channel.server,m.author)} manage={manage} write={write} mine={m.author===s.me} sid={channel.server} inThread={!!channel.thread} hidden={s.relations?.get(m.author)==='block'}
    highlight={m.author!==s.me&&new RegExp(`(^|[^\\w.@])@(${s.users.get(s.me)?.username.replace(/[.]/g,'\\.')}|everyone|here)(?![\\w])`,'i').test(m.content)} jump={id=>jumpTo(channel.id,id)}/>)
   prev=m
  }
@@ -104,7 +105,7 @@ export function Composer({channel}){
   const q=m[2].toLowerCase(),start=t.selectionStart-m[2].length-1
   const people=channel.server?s.servers.find(x=>x.id===channel.server).members.map(x=>x.id):channel.recipients
   const items=m[1]==='@'?[...people.map(id=>s.users.get(id)).filter(u=>u&&(u.username.includes(q)||u.display.toLowerCase().includes(q))).map(u=>({key:u.id,label:u.display,hint:'@'+u.username,id:u.id,value:'@'+u.username+' '})),...(can(channel,P.MENTION_ALL)&&channel.server&&'everyone'.startsWith(q)?[{key:'e',label:'everyone',hint:'Notify everyone here',value:'@everyone '}]:[])]
-   :emoji.filter(e=>e.name.includes(q)).map(e=>({key:e.char,label:e.char+' '+e.name,value:e.char+' '}))
+   :[...emojisHere().filter(e=>e.name.includes(q)).map(e=>({key:e.name,file:e.file,label:`:${e.name}:`,value:`:${e.name}: `})),...emoji.filter(e=>e.name.includes(q)).map(e=>({key:e.char,label:e.char+' '+e.name,value:e.char+' '}))]
   setMenu(items.length?{items:items.slice(0,8),start,at:0}:null)
  }
  const choose=item=>{const t=ref.current,end=t.selectionStart,v=t.value.slice(0,menu.start)+item.value+t.value.slice(end);change(v);setMenu(null);requestAnimationFrame(()=>{t.focus();t.setSelectionRange(menu.start+item.value.length,menu.start+item.value.length)})}
@@ -129,13 +130,13 @@ export function Composer({channel}){
  return <div class="composer">
   {s.reply&&<div class="replying"><span>Replying to <b>{nameOf(s.reply.author)}</b></span><IconButton icon="close" label="Cancel reply" onClick={()=>set({reply:null})}/></div>}
   {extras.composer.map((x,i)=>x.Tray&&<x.Tray key={i} channel={channel}/>)}
-  {menu&&<ul class="suggest" role="listbox">{menu.items.map((x,i)=><li key={x.key} role="option" aria-selected={i===menu.at} onMouseDown={e=>{e.preventDefault();choose(x)}}>{x.id&&<Avatar id={x.id} size="small"/>}<b>{x.label}</b><small>{x.hint}</small></li>)}</ul>}
+  {menu&&<ul class="suggest" role="listbox">{menu.items.map((x,i)=><li key={x.key} role="option" aria-selected={i===menu.at} onMouseDown={e=>{e.preventDefault();choose(x)}}>{x.id&&<Avatar id={x.id} size="small"/>}{x.file&&<img class="emoji" src={'/api/files/'+x.file} alt=""/>}<b>{x.label}</b><small>{x.hint}</small></li>)}</ul>}
   <div class="bar">
    {extras.composer.map((x,i)=>x.Button&&<x.Button key={i} channel={channel}/>)}
    <textarea ref={ref} rows="1" value={text} maxlength="4000" placeholder={`Message ${channel.server?'#'+channel.name:channelTitle(channel)}`} aria-label="Message" onInput={e=>{change(e.currentTarget.value);suggest();if(e.currentTarget.value.trim())typing(channel.id)}} onKeyDown={key} onBlur={()=>setMenu(null)}/>
    <IconButton icon="smile" label="Emoji" onClick={()=>setPick(!pick)}/><IconButton icon="send" label="Send" class="send" onClick={submit}/>
   </div>
-  {pick&&<EmojiPicker close={()=>setPick(false)} pick={e=>{change(text+e);ref.current.focus()}}/>}
+  {pick&&<EmojiPicker custom={emojisHere()} close={()=>setPick(false)} pick={e=>{change(text+e);ref.current.focus()}}/>}
  </div>
 }
 export function Typing({channel}){
