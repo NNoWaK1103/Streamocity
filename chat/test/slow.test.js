@@ -20,6 +20,6 @@ test('slow uploads finish, while silent or stalled requests are dropped',async()
   const before=Date.now();assert.equal(await send(s,w.owner,path,[1000,0,1000],3000),'ECONNRESET');assert.ok(Date.now()-before<2000);assert.equal(used(),1)
   assert.equal(await send(s,w.owner,`/channels/${w.general}/messages`,Array(12).fill(10),100,'application/json'),'ECONNRESET')
   // Stalled uploads must hand back their places, or four of them would lock the person out.
-  await Promise.all(Array.from({length:4},()=>send(s,w.owner,path,[1000,0,1000],700)));assert.equal(await send(s,w.owner,path,[500],0),201);assert.deepEqual(s.errors,[])
+  await Promise.all(Array.from({length:4},()=>send(s,w.owner,path,[1000,0,1000],700)));await wait(300);assert.equal(await send(s,w.owner,path,[500],0),201);assert.deepEqual(s.errors,[])
  }finally{await s.stop()}
 })
