@@ -103,7 +103,7 @@ export function build({db,perms,auth,limits,config}){
   db.run('insert into members values(?,?,?)',i.server_id,user,Date.now())
   db.run('update invites set uses=uses+1 where code=?',i.code)
   // Start caught up: only messages sent after joining count as unread.
-  db.run('insert into reads select ?,id,last_message from channels where server_id=? on conflict do update set message_id=excluded.message_id',user,i.server_id)
+  db.run('insert into reads select ?,id,last_message from channels where server_id=? and thread_of is null on conflict do update set message_id=excluded.message_id',user,i.server_id)
   perms.clear()
   return true
  }
@@ -274,7 +274,7 @@ export function build({db,perms,auth,limits,config}){
  route('DELETE','/messages/:message',({user,p})=>{
   const m=visibleMessage(user,p.message)
   need(m.author_id===user||(perms.channel(user,m.channel_id)&P.MANAGE_MESSAGES),403,'You do not have permission to do that')
-  for(const f of ctx.onMessageDelete)f(m.id)
+  for(const f of ctx.onMessageDelete)f(m.id,m.channel_id)
   db.run('delete from messages where id=?',m.id)
   ctx.gateway.toChannel(m.channel_id,'delete',{id:m.id,channel:m.channel_id})
   return {body:{}}

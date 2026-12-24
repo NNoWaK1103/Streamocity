@@ -4370,7 +4370,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
     need(db.get("select count(*) n from members where user_id=?", user).n < 100, 400, "You have reached the 100 server limit");
     db.run("insert into members values(?,?,?)", i.server_id, user, Date.now());
     db.run("update invites set uses=uses+1 where code=?", i.code);
-    db.run("insert into reads select ?,id,last_message from channels where server_id=? on conflict do update set message_id=excluded.message_id", user, i.server_id);
+    db.run("insert into reads select ?,id,last_message from channels where server_id=? and thread_of is null on conflict do update set message_id=excluded.message_id", user, i.server_id);
     perms.clear();
     return true;
   }
@@ -4573,7 +4573,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
   route("DELETE", "/messages/:message", ({ user, p }) => {
     const m = visibleMessage(user, p.message);
     need(m.author_id === user || perms.channel(user, m.channel_id) & P.MANAGE_MESSAGES, 403, "You do not have permission to do that");
-    for (const f of ctx.onMessageDelete) f(m.id);
+    for (const f of ctx.onMessageDelete) f(m.id, m.channel_id);
     db.run("delete from messages where id=?", m.id);
     ctx.gateway.toChannel(m.channel_id, "delete", { id: m.id, channel: m.channel_id });
     return { body: {} };
@@ -5102,11 +5102,13 @@ function threads(ctx) {
     const t = db.get("select parent_id,thread_of from channels where id=?", id);
     if (t?.thread_of && t.parent_id) ctx.gateway.toChannel(t.parent_id, "thread", { id: t.thread_of, channel: t.parent_id, thread: summary(t.thread_of) });
   }
-  ctx.onPost.push((_, channel) => {
-    if (db.get("select thread_of from channels where id=?", channel).thread_of) setImmediate(() => {
+  const soon = (channel) => {
+    if (db.get("select thread_of from channels where id=?", channel)?.thread_of) setImmediate(() => {
       if (!ctx.closed) update(channel);
     });
-  });
+  };
+  ctx.onPost.push((_, channel) => soon(channel));
+  ctx.onMessageDelete.push((_, channel) => soon(channel));
 }
 
 // chat/server/social.js
@@ -5372,15 +5374,15 @@ function social(ctx) {
     limits.take("password:" + user, 5, 300);
     await ctx.auth.confirm(user, body.password);
     need(!db.get("select 1 from servers where owner_id=?", user), 400, "Delete the servers you own first");
-    const near = ctx.gateway.peersOf(user), old = db.all("select id from files where user_id=? and (kind='avatar' or message_id is null)", user);
+    const near = ctx.gateway.peersOf(user), old = db.all("select id from files where user_id=? and (kind='avatar' or kind='attachment' and message_id is null)", user);
     db.tx(() => {
-      for (const t of ["sessions", "members", "recipients", "reads", "mentions", "reactions"]) db.run(`delete from ${t} where user_id=?`, user);
+      for (const t of ["sessions", "members", "recipients", "reads", "mentions", "reactions", "notify"]) db.run(`delete from ${t} where user_id=?`, user);
       db.run("delete from relations where user_id=?1 or other_id=?1", user);
       db.run("delete from invites where creator_id=?", user);
-      for (const f of old) if (!db.get("select 1 from servers where icon=?", f.id)) db.run("delete from files where id=?", f.id);
+      for (const f of old) db.run("delete from files where id=?", f.id);
       db.run("update users set username=?,display='Deleted user',bio='',note='',status='online',avatar=null,password='deleted' where id=?", "deleted_" + user.toString(36), user);
     });
-    ctx.eraseFiles(old.filter((f) => !db.get("select 1 from files where id=?", f.id)));
+    ctx.eraseFiles(old);
     ctx.gateway.drop(user);
     refresh(...near);
     return { token: "", body: {} };
@@ -5484,6 +5486,7 @@ function createApp({ database = ":memory:", origin, open: openSignup = false, tr
     socket.on("error", () => socket.destroy());
     const session = req.url === "/gateway" && goodHost(req) && goodOrigin(req) ? auth2.session(cookie(req)) : void 0;
     if (!session) return socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+    if (ctx.gateway.connections(session.user).length >= 20) return socket.end("HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n");
     ctx.gateway.accept(req, socket, head, session);
   });
   return {

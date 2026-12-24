@@ -181,14 +181,14 @@ export function social(ctx){
   limits.take('password:'+user,5,300)
   await ctx.auth.confirm(user,body.password)
   need(!db.get('select 1 from servers where owner_id=?',user),400,'Delete the servers you own first')
-  const near=ctx.gateway.peersOf(user),old=db.all("select id from files where user_id=? and (kind='avatar' or message_id is null)",user)
+  const near=ctx.gateway.peersOf(user),old=db.all("select id from files where user_id=? and (kind='avatar' or kind='attachment' and message_id is null)",user)
   db.tx(()=>{
-   for(const t of ['sessions','members','recipients','reads','mentions','reactions'])db.run(`delete from ${t} where user_id=?`,user)
+   for(const t of ['sessions','members','recipients','reads','mentions','reactions','notify'])db.run(`delete from ${t} where user_id=?`,user)
    db.run('delete from relations where user_id=?1 or other_id=?1',user);db.run('delete from invites where creator_id=?',user)
-   for(const f of old)if(!db.get('select 1 from servers where icon=?',f.id))db.run('delete from files where id=?',f.id)
+   for(const f of old)db.run('delete from files where id=?',f.id)
    db.run("update users set username=?,display='Deleted user',bio='',note='',status='online',avatar=null,password='deleted' where id=?",'deleted_'+user.toString(36),user)
   })
-  ctx.eraseFiles(old.filter(f=>!db.get('select 1 from files where id=?',f.id)))
+  ctx.eraseFiles(old)
   ctx.gateway.drop(user);refresh(...near);return {token:'',body:{}}
  })
  route('GET','/servers/:server/audit',({user,p})=>{perms.needServer(user,p.server,P.MANAGE_SERVER);return {body:{entries:db.all('select u.display who,action,detail,time from audit join users u on u.id=user_id where server_id=? order by audit.id desc limit 100',p.server)}}})
