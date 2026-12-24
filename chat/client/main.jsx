@@ -8,6 +8,7 @@ import {Composer,Messages,Typing} from './messages.jsx'
 import {AddChannel,AddServer,ChannelSettings,Invite,Pins,ServerSettings,UserSettings,applyTheme} from './dialogs.jsx'
 import {slots} from './slots.js'
 import './social.jsx'
+import {Ringing} from './voice.jsx'
 import {P,can,channelTitle,roleColor,server,serverChannels,unread} from './model.js'
 const modal=(View,props)=>set({modal:()=><View {...props}/>})
 export const showModal=modal
@@ -59,7 +60,7 @@ function App(){
  })
  useEffect(()=>{const code=inviteCode();if(s.phase==='app'&&code){history.replaceState(null,'','/');call('POST','/invites/'+code,{}).then(r=>setTimeout(()=>openServer(r.server),200),e=>toast(e.message))}},[s.phase])
  if(s.phase==='loading')return <main class="auth"><p class="dim">Connecting…</p></main>
- return <>{s.phase==='auth'?s.setup?<Auth/>:<main class="auth"><p class="dim">Loading…</p></main>:<div class={'app '+s.drawer}>{!s.connected&&<p class="offline" role="status">Connection lost. Reconnecting…</p>}<Rail/><Channels/><Main/>{s.drawer&&<button type="button" class="shade" aria-label="Close panel" onClick={()=>set({drawer:''})}/>}</div>}{s.modal&&<s.modal/>}<Toast/></>
+ return <>{s.phase==='auth'?s.setup?<Auth/>:<main class="auth"><p class="dim">Loading…</p></main>:<div class={'app '+s.drawer}>{!s.connected&&<p class="offline" role="status">Connection lost. Reconnecting…</p>}<Rail/><Channels/><Main/>{s.drawer&&<button type="button" class="shade" aria-label="Close panel" onClick={()=>set({drawer:''})}/>}</div>}{s.phase==='app'&&<Ringing/>}{s.modal&&<s.modal/>}<Toast/></>
 }
 applyTheme()
 render(<App/>,document.getElementById('app'))

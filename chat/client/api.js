@@ -62,7 +62,7 @@ function snapshot(d,fresh){
  }else if(fresh)load(state.channel)
 }
 const events={
- ready(d){retry=0;state.connected=true;snapshot(d,true)},
+ ready(d){retry=0;state.connected=true;snapshot(d,true);hooks.reconnect?.()},
  sync(d){snapshot(d,false)},
  message({message:m,user,mentions,nonce}){
   state.users.set(user.id,user)

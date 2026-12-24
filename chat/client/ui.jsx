@@ -49,5 +49,5 @@ export function EmojiPicker({pick,close}){
   <div class="grid">{list.map(e=><button type="button" key={e.char} title={e.name} aria-label={e.name} onClick={()=>pick(e.char)}>{e.char}</button>)}{!list.length&&<p class="dim">No emoji found</p>}</div>
  </div>
 }
-export function Toast(){const s=useStore();return <div class="toasts" role="status">{s.toast&&<div class={'toast '+s.toast.kind}>{s.toast.text}</div>}</div>}
+export function Toast(){const s=useStore(),ref=useRef();useEffect(()=>{const e=ref.current;if(!e.showPopover)return;if(e.matches(':popover-open'))e.hidePopover();if(s.toast)e.showPopover()},[s.toast]);return <div ref={ref} popover="manual" class="toasts" role="status">{s.toast&&<div class={'toast '+s.toast.kind}>{s.toast.text}</div>}</div>}
 export async function copy(text){try{await navigator.clipboard.writeText(text);return true}catch{return false}}

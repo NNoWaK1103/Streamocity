@@ -23,7 +23,7 @@ test('friends, direct messages, roles and channel permissions in the interface',
   // Create a role, give it to Ann and check it reaches her.
   await a.getByRole('button',{name:'Home',exact:true}).click();await a.getByRole('button',{name:'Server settings'}).click();await a.getByRole('tab',{name:'Roles'}).click()
   await a.getByLabel('New role').fill('Moderator');await a.getByRole('button',{name:'Create role'}).click()
-  await a.getByLabel('Delete and pin messages').check();await a.getByLabel('No name color').uncheck();await shot(a,'role');await a.getByRole('button',{name:'Save'}).click();await a.getByText('Saved').waitFor()
+  await a.getByLabel('Delete and pin messages').check();await a.getByLabel('No name color').uncheck();await shot(a,'role');await a.getByRole('button',{name:'Save'}).click();await a.getByText('Saved',{exact:true}).waitFor()
   await a.getByRole('button',{name:'Close',exact:true}).click()
   await a.getByRole('complementary',{name:'Members'}).getByRole('button',{name:/ann/}).click();await a.getByLabel('Moderator').check();await shot(a,'profile');await a.getByRole('button',{name:'Close',exact:true}).click()
   await box.fill('Delete me');await box.press('Enter')

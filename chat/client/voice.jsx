@@ -1,0 +1,89 @@
+import {useEffect,useRef,useState} from 'preact/hooks'
+import {open} from './api.js'
+import {state,set,useStore,hooks,pref,toast} from './store.js'
+import {slots} from './slots.js'
+import {P,can,channelTitle} from './model.js'
+import {Avatar,Form,Icon,IconButton,Modal,nameOf} from './ui.jsx'
+import {userTabs} from './dialogs.jsx'
+import {voice,presets,join,leave,setMuted,setDeaf,shareScreen,shareCamera,stopStream,watch,unwatch,viewers,volume,setVolume,ptt,openMic} from './voice.js'
+const canShare=()=>!!navigator.mediaDevices?.getDisplayMedia
+function Controls({c}){
+ useStore()
+ const stream=can(c,P.STREAM)
+ return <div class="controls"><IconButton icon="mic" off={voice.muted||voice.deaf} aria-pressed={!voice.muted&&!voice.deaf} label={voice.muted||voice.deaf?'Unmute':'Mute'} onClick={()=>setMuted(!voice.muted&&!voice.deaf)}/><IconButton icon="deaf" off={voice.deaf} aria-pressed={voice.deaf} label={voice.deaf?'Undeafen':'Deafen'} onClick={()=>setDeaf(!voice.deaf)}/>
+  {stream&&<IconButton icon="camera" aria-pressed={!!voice.camera} label={voice.camera?'Turn camera off':'Turn camera on'} onClick={()=>shareCamera().catch(()=>toast('Camera unavailable or blocked'))}/>}
+  {stream&&canShare()&&<IconButton icon="screen" aria-pressed={!!voice.screen} label={voice.screen?'Stop sharing':'Share screen'} onClick={()=>voice.screen?stopStream('screen'):set({modal:Share})}/>}
+  <button type="button" class="danger" onClick={()=>leave()}>Leave</button></div>
+}
+function Share(){
+ const [id,setId]=useState(pref.get('preset','movie')),p=presets.find(x=>x.id===id)??presets[2],[audio,setAudio]=useState(pref.get('shareAudio',48000))
+ const total=(p.bitrate+audio)/1000
+ return <Modal title="Share your screen"><Form label="Choose what to share" submit={async f=>{
+  pref.set('preset',id);pref.set('shareAudio',audio)
+  try{await shareScreen(id,{codec:f.codec,audio});set({modal:null})}catch(e){if(e.name==='NotAllowedError'||e.name==='AbortError')return;throw Error('Screen capture is not available here')}
+ }}><fieldset class="presets"><legend>Quality</legend>{presets.map(x=><label key={x.id}><input type="radio" name="preset" value={x.id} checked={x.id===id} onChange={()=>setId(x.id)}/><b>{x.name}</b><small>{x.height}p{x.fps} · {x.bitrate<1e6?x.bitrate/1000+' kbps':x.bitrate/1e6+' Mbps'}</small></label>)}</fieldset>
+  <label class="field"><span>Sound</span><select value={audio} onChange={e=>setAudio(+e.currentTarget.value)}><option value={0}>No sound</option><option value={48000}>Saver · 48 kbps</option><option value={64000}>Stereo · 64 kbps</option><option value={96000}>Stereo · 96 kbps</option></select></label>
+  <label class="field"><span>Codec</span><select name="codec" disabled={!!p.codec}><option value="auto">Auto · low power</option><option value="AV1" selected={p.codec==='AV1'}>Prefer AV1</option><option value="H264">Prefer H.264</option><option value="H265">Prefer H.265</option><option value="VP9">Prefer VP9</option><option value="VP8">Prefer VP8</option></select></label>
+  <p class="dim">Up to {total<1000?Math.round(total)+' kbps':(total/1000).toFixed(1)+' Mbps'} of upload for each person watching. Nothing is sent until someone watches.</p></Form></Modal>
+}
+function Video({stream,muted,label,sound}){
+ const ref=useRef()
+ useEffect(()=>{const v=ref.current;v.srcObject=stream;v.play().catch(()=>{});return ()=>{v.srcObject=null}},[stream])
+ useEffect(()=>{ref.current.muted=!!muted},[muted])
+ return <video ref={ref} autoplay playsinline muted={muted} aria-label={label} onDblClick={e=>e.currentTarget.requestFullscreen?.()}/>
+}
+function Stream({m,kind}){
+ const s=useStore(),box=useRef(),mine=m.peer===voice.self,i=voice.ins.get(m.peer+':'+kind),name=nameOf(m.user),own=voice[kind],[quiet,setQuiet]=useState(false)
+ const x=i?.stats,seen=viewers(kind)
+ return <figure class={'tile stream '+kind} ref={box}>{mine?own&&<Video stream={own.stream} muted label={`Your ${kind}`}/>:i?.stream&&!i.failed?<Video stream={i.stream} muted={quiet||voice.deaf} label={`${name}'s ${kind}`}/>
+  :<div class="offer"><Avatar id={m.user}/><p>{i?.failed?'Could not connect to this stream.':i?'Connecting…':`${name} is sharing ${kind==='screen'?'their screen':'video'}`}</p>{(!i||i.failed)&&<button type="button" class="primary" onClick={()=>watch(m.peer,kind)}>{i?'Try again':'Watch'}</button>}</div>}
+  <figcaption><span>{mine?kind==='screen'?`You · ${seen} watching`:'You':name}</span>{x&&kind==='screen'&&<small>{x.width}×{x.height} · {Math.round(x.fps??0)} fps · {x.codec}{x.kbps!==undefined&&` · ${x.kbps} kbps`}{x.route==='relayed'&&' · relayed'}</small>}
+   <span class="end">{i?.stream&&i.sound&&<IconButton icon="voice" off={quiet} label={quiet?'Unmute stream':'Mute stream'} onClick={()=>setQuiet(!quiet)}/>}{(i?.stream||mine)&&<IconButton icon="full" label="Full screen" onClick={()=>document.fullscreenElement?document.exitFullscreen():box.current.requestFullscreen?.()}/>}{!mine&&i&&<IconButton icon="close" label="Stop watching" onClick={()=>unwatch(m.peer,kind)}/>}</span></figcaption></figure>
+}
+function Person({m}){
+ useStore()
+ const mine=m.peer===voice.self,talk=voice.speaking.has(m.peer)
+ return <div class={'tile person'+(talk?' talking':'')}><Avatar id={m.user} size="large"/><b>{nameOf(m.user)}</b><span>{m.deaf?<Icon name="deaf" off/>:m.muted&&<Icon name="mic" off/>}</span>{!mine&&voice.channel&&voice.phase==='live'&&<input type="range" min="0" max="1" step="0.05" value={volume(m.user)} aria-label={`Volume for ${nameOf(m.user)}`} onInput={e=>setVolume(m.user,+e.currentTarget.value)}/>}</div>
+}
+slots.stage=function({c}){
+ useStore()
+ const members=voice.members.get(c.id)??[],here=voice.channel===c.id
+ if(c.kind!=='voice'&&!members.length&&!here)return null
+ const streams=members.flatMap(m=>['screen','camera'].filter(k=>m[k]).map(kind=>({m,kind})))
+ return <section class={'stage'+(streams.length?' live':'')} aria-label="Voice">
+  {here&&!!streams.length&&<div class="streams">{streams.map(({m,kind})=><Stream key={m.peer+kind} m={m} kind={kind}/>)}</div>}
+  <div class="people-row">{members.map(m=><Person key={m.peer} m={m}/>)}{!members.length&&<p class="dim">{here?'Joining…':'Nobody is here yet.'}</p>}</div>
+  {here?<Controls c={c}/>:can(c,P.CONNECT)?<button type="button" class="primary" onClick={()=>join(c.id)}>{c.kind==='voice'?'Join voice':'Join call'}</button>:<p class="dim">You cannot join this voice channel.</p>}
+ </section>
+}
+slots.openVoice=c=>{open(c.id);if(can(c,P.CONNECT))join(c.id)}
+slots.channelExtra.push(({c})=>{useStore();const list=c.kind==='voice'&&voice.members.get(c.id);return list?<ul class="in-voice">{list.map(m=><li key={m.peer} class={voice.speaking.has(m.peer)?'talking':''}><Avatar id={m.user} size="small"/><span>{nameOf(m.user)}</span>{(m.screen||m.camera)&&<i class="live-tag">Live</i>}{(m.muted||m.deaf)&&<Icon name={m.deaf?'deaf':'mic'} off/>}</li>)}</ul>:null})
+slots.panel.push(()=>{const s=useStore(),c=s.channels.get(voice.channel);if(!c)return null
+ return <div class="connected"><button type="button" class="text" onClick={()=>open(c.id)}><b>{voice.phase==='live'?s.connected?'Voice connected':'Reconnecting…':'Joining…'}</b><small>{channelTitle(c)}{voice.upload!==undefined&&` · ${voice.upload} kbps up`}</small></button><IconButton icon="mic" off={voice.muted||voice.deaf} label={voice.muted||voice.deaf?'Unmute microphone':'Mute microphone'} onClick={()=>setMuted(!voice.muted&&!voice.deaf)}/><IconButton icon="exit" label="Leave voice" class="red" onClick={()=>leave()}/></div>})
+slots.header.push(({c})=>{useStore();return !c.server&&voice.channel!==c.id&&!voice.members.has(c.id)?<IconButton icon="phone" label="Start call" onClick={()=>join(c.id)}/>:null})
+// --- Incoming calls in direct messages
+const ringing=new Map()
+hooks.voice.push((d,before)=>{
+ const c=state.channels.get(d.channel);if(!c||c.server)return
+ if(!before.length&&d.members.length&&d.members[0].user!==state.me&&voice.channel!==c.id){clearTimeout(ringing.get(c.id));ringing.set(c.id,setTimeout(()=>{ringing.delete(c.id);set({})},30000));for(const f of hooks.ring??[])f(c,d.members[0].user)}
+ else if(!d.members.length||d.members.some(m=>m.user===state.me)){clearTimeout(ringing.get(c.id));ringing.delete(c.id)}
+})
+export function Ringing(){
+ const s=useStore(),id=[...ringing.keys()][0],c=s.channels.get(id);if(!c)return null
+ const stop=()=>{clearTimeout(ringing.get(id));ringing.delete(id);set({})}
+ return <div class="ringing" role="alertdialog" aria-label="Incoming call"><Avatar id={(voice.members.get(id)??[])[0]?.user}/><div><b>{channelTitle(c)}</b><small>Incoming call</small></div><button type="button" class="primary" onClick={()=>{stop();slots.openVoice(c)}}>Join</button><button type="button" onClick={stop}>Dismiss</button></div>
+}
+// --- Settings
+function VoiceTab(){
+ const [p,setP]=useState(pref.get('audio',{})),[list,setList]=useState([]),[key,setKey]=useState(ptt()),[wait,setWait]=useState(false)
+ useEffect(()=>{navigator.mediaDevices?.enumerateDevices().then(setList).catch(()=>{})},[])
+ const save=patch=>{const n={...p,...patch};setP(n);pref.set('audio',n);if(voice.channel&&!('camera' in patch))openMic().catch(()=>toast('Could not switch microphone'))}
+ const Pick=({kind,name,label})=>{const own=list.filter(d=>d.kind===kind&&d.deviceId);return <label class="field"><span>{label}</span><select value={p[name]??''} onChange={e=>save({[name]:e.currentTarget.value})}><option value="">System default</option>{own.map((d,i)=><option key={d.deviceId} value={d.deviceId}>{d.label||`${label} ${i+1}`}</option>)}</select></label>}
+ const savePtt=n=>{setKey(n);pref.set('ptt',n);setMuted(voice.muted)}
+ return <div class="stack">{Pick({kind:'audioinput',name:'input',label:'Microphone'})}{Pick({kind:'audiooutput',name:'output',label:'Speakers'})}{Pick({kind:'videoinput',name:'camera',label:'Camera'})}<p class="dim">Names appear after you allow the microphone. New speakers and cameras apply the next time you join.</p>
+  <label class="check"><input type="checkbox" checked={p.clean!==false} onChange={e=>save({clean:e.currentTarget.checked})}/> Reduce background noise</label>
+  <label class="check"><input type="checkbox" checked={key.on} onChange={e=>savePtt({...key,on:e.currentTarget.checked})}/> Push to talk</label>
+  {key.on&&<button type="button" onClick={()=>setWait(true)} onKeyDown={e=>{if(wait){e.preventDefault();e.stopPropagation();setWait(false);if(e.key!=='Escape')savePtt({...key,code:e.code})}}}>{wait?'Press a key…':`Key: ${key.code}`}</button>}
+  {key.on&&<p class="dim">Works while this window is focused.</p>}</div>
+}
+userTabs.push({name:'Voice',Body:VoiceTab})

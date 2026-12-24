@@ -13,7 +13,8 @@
     "gputest": "node gpu.test.js",
     "chat": "node chat/server/main.js",
     "test:chat": "node --test \"chat/test/*.test.js\"",
-    "build:chat": "esbuild chat/client/main.jsx --bundle --minify --format=esm --jsx=automatic --jsx-import-source=preact --entry-names=client --outdir=chat/public && esbuild chat/client/style.css --minify --outfile=chat/public/style.css && node -e \"fs.copyFileSync('chat/client/index.html','chat/public/index.html')\""
+    "build:chat": "esbuild chat/client/main.jsx --bundle --minify --format=esm --jsx=automatic --jsx-import-source=preact --entry-names=client --outdir=chat/public && esbuild chat/client/style.css --minify --outfile=chat/public/style.css && node -e \"fs.copyFileSync('chat/client/index.html','chat/public/index.html')\"",
+    "bench:chat": "node chat/test/upload.bench.js"
   },
   "keywords": [],
   "author": "",
