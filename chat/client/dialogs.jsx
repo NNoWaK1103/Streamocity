@@ -37,7 +37,7 @@ export function Tabs({title,tabs,...rest}){
 const ChannelOverview=({c})=><>
  <Form label="Save" submit={async f=>{await call('PATCH','/channels/'+c.id,f);toast('Saved','good')}}><Field label="Name" name="name" defaultValue={c.name} required maxlength="60"/>{c.kind==='text'&&<Field label="Topic" name="topic" defaultValue={c.topic} maxlength="300"/>}</Form>
  <hr/><button type="button" class="danger" onClick={()=>confirmModal(`Delete ${c.name}?`,c.kind==='category'?'Channels inside it are kept.':'All of its messages are deleted. This cannot be undone.','Delete',()=>call('DELETE','/channels/'+c.id))}>Delete {c.kind==='category'?'category':'channel'}</button></>
-export const ChannelSettings=({c})=><Tabs title={(c.kind==='text'?'#':'')+c.name} c={c} tabs={[{name:'Overview',Body:ChannelOverview},...channelTabs]}/>
+export const ChannelSettings=({c})=><Tabs title={(c.kind==='text'?'#':'')+c.name} c={c} tabs={[{name:'Overview',Body:ChannelOverview},...channelTabs.filter(t=>!t.when||t.when(c))]}/>
 const ServerOverview=({sid})=>{const s=server(sid);return <>
  {can(s,P.MANAGE_SERVER)&&<Form label="Save" submit={async f=>{await call('PATCH','/servers/'+sid,f);toast('Saved','good')}}><Field label="Server name" name="name" defaultValue={s.name} required maxlength="60"/></Form>}<hr/>
  {s.owner===state.me?<button type="button" class="danger" onClick={()=>confirmModal(`Delete ${s.name}?`,'Every channel and message is deleted for everyone. This cannot be undone.','Delete server',()=>call('DELETE','/servers/'+sid))}>Delete server</button>

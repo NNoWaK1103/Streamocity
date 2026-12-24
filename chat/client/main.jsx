@@ -6,8 +6,9 @@ import {Auth,inviteCode} from './auth.jsx'
 import {Avatar,Icon,IconButton,Toast,initials,nameOf} from './ui.jsx'
 import {Composer,Messages,Typing} from './messages.jsx'
 import {AddChannel,AddServer,ChannelSettings,Invite,Pins,ServerSettings,UserSettings,applyTheme} from './dialogs.jsx'
+import {slots} from './slots.js'
+import './social.jsx'
 import {P,can,channelTitle,roleColor,server,serverChannels,unread} from './model.js'
-export const slots={home:null,homeList:null,header:[],channelExtra:[],panel:[],stage:null,openVoice:null,profile:null}
 const modal=(View,props)=>set({modal:()=><View {...props}/>})
 export const showModal=modal
 function Rail(){

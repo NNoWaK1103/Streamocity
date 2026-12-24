@@ -210,6 +210,9 @@ export function build({db,perms,auth,limits,config}){
   if(body.private===true){
    const everyone=db.get('select id from roles where server_id=? and everyone=1',p.server).id
    db.run('insert into channel_overrides values(?,?,0,?)',id,everyone,P.VIEW)
+   // Someone without full access must still see the channel they just made.
+   const own=perms.server(user,p.server)!==ALL&&db.get('select r.id from roles r join member_roles m on m.role_id=r.id where r.server_id=? and m.user_id=? order by position desc limit 1',p.server,user)
+   if(own)db.run('insert into channel_overrides values(?,?,?,0)',id,own.id,P.VIEW)
   }
   perms.clear();joined(p.server);return {status:201,body:{id}}
  })
