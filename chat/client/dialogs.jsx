@@ -36,7 +36,7 @@ export function Tabs({title,tabs,...rest}){
 }
 // Tab bodies are module-level components: a live event must never remount a half-filled form.
 const ChannelOverview=({c})=><>
- <Form label="Save" submit={async f=>{await call('PATCH','/channels/'+c.id,f);toast('Saved','good')}}><Field label="Name" name="name" defaultValue={c.name} required maxlength="60"/>{c.kind==='text'&&<Field label="Topic" name="topic" defaultValue={c.topic} maxlength="300"/>}</Form>
+ <Form label="Save" submit={async f=>{await call('PATCH','/channels/'+c.id,f);toast('Saved','good')}}><Field label="Name" name="name" defaultValue={c.name} required maxlength="60"/>{c.kind==='text'&&<Field label="Topic" name="topic" defaultValue={c.topic} maxlength="300"/>}{c.kind==='text'&&!c.thread&&<label class="field"><span>Slow mode</span><select name="slow">{[[0,'Off'],[5,'5 seconds'],[30,'30 seconds'],[60,'1 minute'],[300,'5 minutes'],[3600,'1 hour'],[21600,'6 hours']].map(([v,n])=><option key={v} value={v} selected={c.slow===v}>{n}</option>)}</select><small>How long people wait between messages. Moderators are not limited.</small></label>}</Form>
  <hr/><button type="button" class="danger" onClick={()=>confirmModal(`Delete ${c.name}?`,c.kind==='category'?'Channels inside it are kept.':'All of its messages are deleted. This cannot be undone.','Delete',()=>call('DELETE','/channels/'+c.id))}>Delete {c.kind==='category'?'category':'channel'}</button></>
 export const ChannelSettings=({c})=><Tabs title={(c.kind==='text'?'#':'')+c.name} c={c} tabs={[{name:'Overview',Body:ChannelOverview},...channelTabs.filter(t=>!t.when||t.when(c))]}/>
 const ServerOverview=({sid})=>{const s=server(sid);return <>

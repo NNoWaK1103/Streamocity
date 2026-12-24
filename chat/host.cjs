@@ -3911,6 +3911,9 @@ create table notify(user_id integer not null references users on delete cascade,
 `, `
 create table settings(key text primary key,value text not null) without rowid;
 create table push(endpoint text primary key,user_id integer not null references users on delete cascade,session text not null references sessions(hash) on delete cascade,p256dh text not null,auth text not null,created integer not null);create index push_user on push(user_id);create index push_session on push(session);
+`, `
+create table timeouts(server_id integer not null references servers on delete cascade,user_id integer not null references users on delete cascade,until integer not null,primary key(server_id,user_id)) without rowid;
+alter table channels add column slow integer not null default 0;
 `];
 function open(path) {
   const db = new import_node_sqlite.DatabaseSync(path);
@@ -4000,20 +4003,20 @@ function permissions(db) {
     }
     return v;
   };
-  const roleIds = (user, server) => memo(`r${user}:${server}`, () => db.all("select id,perms,position from roles where server_id=? and (everyone=1 or id in(select role_id from member_roles where server_id=? and user_id=?))", server, server, user));
-  const inServer = (user, server) => memo(`s${user}:${server}`, () => {
-    const s = db.get("select owner_id from servers s join members m on m.server_id=s.id where s.id=? and m.user_id=?", server, user);
+  const roleIds = (user, server2) => memo(`r${user}:${server2}`, () => db.all("select id,perms,position from roles where server_id=? and (everyone=1 or id in(select role_id from member_roles where server_id=? and user_id=?))", server2, server2, user));
+  const inServer = (user, server2) => memo(`s${user}:${server2}`, () => {
+    const s = db.get("select owner_id from servers s join members m on m.server_id=s.id where s.id=? and m.user_id=?", server2, user);
     if (!s) return 0;
     if (s.owner_id === user) return ALL;
-    const bits = roleIds(user, server).reduce((a, r) => a | r.perms, 0);
+    const bits = roleIds(user, server2).reduce((a, r) => a | r.perms, 0);
     return bits & P.ADMIN ? ALL : bits;
   });
-  const inChannel = (user, channel) => memo(`c${user}:${channel}`, () => {
-    const c = db.get("select id,server_id,kind,parent_id,thread_of from channels where id=?", channel);
+  const inChannel = (user, channel2) => memo(`c${user}:${channel2}`, () => {
+    const c = db.get("select id,server_id,kind,parent_id,thread_of from channels where id=?", channel2);
     if (!c) return 0;
     if (!c.server_id) {
-      if (!db.get("select 1 from recipients where channel_id=? and user_id=?", channel, user)) return 0;
-      const blocked = c.kind === "dm" && db.get("select 1 from recipients r join relations x on x.kind='block' and ((x.user_id=?1 and x.other_id=r.user_id) or (x.user_id=r.user_id and x.other_id=?1)) where r.channel_id=?2 and r.user_id<>?1", user, channel);
+      if (!db.get("select 1 from recipients where channel_id=? and user_id=?", channel2, user)) return 0;
+      const blocked = c.kind === "dm" && db.get("select 1 from recipients r join relations x on x.kind='block' and ((x.user_id=?1 and x.other_id=r.user_id) or (x.user_id=r.user_id and x.other_id=?1)) where r.channel_id=?2 and r.user_id<>?1", user, channel2);
       return blocked ? P.VIEW : DIRECT;
     }
     if (c.thread_of) return c.parent_id ? inChannel(user, c.parent_id) : 0;
@@ -4022,7 +4025,7 @@ function permissions(db) {
     const mine = new Map(roleIds(user, c.server_id).map((r) => [r.id, r]));
     const everyone = db.get("select id from roles where server_id=? and everyone=1", c.server_id).id;
     let bits = base, allow = 0, deny = 0;
-    for (const o of db.all("select role_id,allow,deny from channel_overrides where channel_id=?", channel)) {
+    for (const o of db.all("select role_id,allow,deny from channel_overrides where channel_id=?", channel2)) {
       if (o.role_id === everyone) bits = bits & ~o.deny | o.allow;
       else if (mine.has(o.role_id)) {
         allow |= o.allow;
@@ -4032,22 +4035,33 @@ function permissions(db) {
     bits = bits & ~deny | allow;
     return bits & P.VIEW ? bits : 0;
   });
+  const until = (user, server2) => memo(`t${user}:${server2}`, () => db.get("select until from timeouts where server_id=? and user_id=?", server2, user)?.until ?? 0);
+  const calm = (user, server2, bits) => bits && bits !== ALL && until(user, server2) > Date.now() ? bits & P.VIEW : bits;
+  const home = (channel2) => memo("h" + channel2, () => db.get("select server_id from channels where id=?", channel2)?.server_id ?? 0);
+  const server = (user, id) => calm(user, id, inServer(user, id)), channel = (user, id) => {
+    const b = inChannel(user, id), s = b && home(id);
+    return s ? calm(user, s, b) : b;
+  };
   return {
     clear: () => cache.clear(),
     memo,
-    server: inServer,
-    channel: inChannel,
+    server,
+    channel,
+    timeout: (user, server2) => {
+      const t = until(user, server2);
+      return t > Date.now() ? t : 0;
+    },
     // Highest role position. Owners outrank everyone.
-    rank: (user, server) => db.get("select 1 from servers where id=? and owner_id=?", server, user) ? Infinity : Math.max(0, ...roleIds(user, server).map((r) => r.position)),
-    needServer(user, server, bit) {
-      const b = inServer(user, server);
-      need(b, 404, "Server not found");
+    rank: (user, server2) => db.get("select 1 from servers where id=? and owner_id=?", server2, user) ? Infinity : Math.max(0, ...roleIds(user, server2).map((r) => r.position)),
+    needServer(user, server2, bit) {
+      const b = calm(user, server2, inServer(user, server2));
+      need(inServer(user, server2), 404, "Server not found");
       need((b & bit) === bit, 403, "You do not have permission to do that");
       return b;
     },
     // Hidden channels answer exactly like missing ones.
-    needChannel(user, channel, bit = P.VIEW) {
-      const b = inChannel(user, channel);
+    needChannel(user, id, bit = P.VIEW) {
+      const b = channel(user, id);
       need(b & P.VIEW, 404, "Channel not found");
       need((b & bit) === bit, 403, "You do not have permission to do that");
       return b;
@@ -4112,13 +4126,13 @@ function auth(db) {
 // chat/server/limits.js
 function limiter(now = Date.now) {
   const buckets = /* @__PURE__ */ new Map();
-  function take(key, count, seconds) {
+  function take(key, count, seconds, explain) {
     const t = now(), b = buckets.get(key) ?? { tokens: count, at: t, full: 0 };
     b.tokens = Math.min(count, b.tokens + (t - b.at) / 1e3 * count / seconds);
     b.at = t;
     b.full = t + seconds * 1e3;
     buckets.set(key, b);
-    if (b.tokens < 1) throw new Fail(429, "Too many requests. Try again in a moment.");
+    if (b.tokens < 1) throw new Fail(429, explain ? explain(Math.ceil((1 - b.tokens) * seconds / count)) : "Too many requests. Try again in a moment.");
     b.tokens--;
   }
   const sweep = setInterval(() => {
@@ -4276,7 +4290,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
       roles: perms.memo("roles" + s.id, () => db.all("select id,name,color,position,perms,everyone from roles where server_id=? order by position desc,id", s.id)),
       members: perms.memo("members" + s.id, () => db.all("select m.user_id id,m.joined,(select json_group_array(role_id) from member_roles r where r.server_id=m.server_id and r.user_id=m.user_id) roles from members m where server_id=?", s.id).map((m) => ({ ...m, roles: JSON.parse(m.roles) })))
     }));
-    const rows = db.all("select id,server_id server,kind,name,topic,parent_id parent,position,last_message last,thread_of thread from channels where server_id in(select server_id from members where user_id=?1) or id in(select channel_id from recipients where user_id=?1) order by position,id", user);
+    const rows = db.all("select id,server_id server,kind,name,topic,parent_id parent,position,last_message last,thread_of thread,slow from channels where server_id in(select server_id from members where user_id=?1) or id in(select channel_id from recipients where user_id=?1) order by position,id", user);
     const reads = new Map(db.all("select channel_id,message_id from reads where user_id=?", user).map((r) => [r.channel_id, r.message_id]));
     const pings = new Map(db.all("select m.channel_id,count(*) n from mentions m left join reads r on r.user_id=m.user_id and r.channel_id=m.channel_id where m.user_id=? and m.message_id>coalesce(r.message_id,0) group by m.channel_id", user).map((r) => [r.channel_id, r.n]));
     const channels = rows.map((c) => ({
@@ -4348,6 +4362,8 @@ function build({ db, perms, auth: auth2, limits, config }) {
     for (const f of ctx.beforePost) f(user, channel, body, bits);
     const content = text(body.content ?? "", "Message", { min: body.files?.length ? 0 : 1, max: 4e3 });
     if (body.reply !== void 0) need(message(int(body.reply, "Reply"))?.channel_id === channel, 400, "That message is no longer here");
+    const slow = db.get("select coalesce(p.slow,c.slow) n from channels c left join channels p on c.thread_of is not null and p.id=c.parent_id where c.id=?", channel).n;
+    if (slow && !(bits & (P.MANAGE_MESSAGES | P.MANAGE_CHANNELS))) limits.take(`slow:${user}:${channel}`, 1, slow, (n) => `Slow mode is on. Wait ${n < 60 ? n + (n === 1 ? " second" : " seconds") : Math.ceil(n / 60) + (n <= 60 ? " minute" : " minutes")}.`);
     const id = db.id(), targets = mentioned(content, channel, user);
     db.tx(() => {
       db.run("insert into messages(id,channel_id,author_id,content,reply_to,nonce) values(?,?,?,?,?,?)", id, channel, user, content, body.reply ?? null, nonce);
@@ -4536,7 +4552,17 @@ function build({ db, perms, auth: auth2, limits, config }) {
       body.position === void 0 ? c.position : int(body.position, "Position", { max: 1e4 }),
       c.id
     );
+    if (body.slow !== void 0) {
+      need(c.kind === "text" && !c.thread_of, 400, "Slow mode is for text channels");
+      db.run("update channels set slow=? where id=?", int(Number(body.slow), "Slow mode", { max: 21600 }), c.id);
+    }
     joined(c.server_id);
+    return { body: {} };
+  });
+  route("POST", "/servers/:server/read", ({ user, p }) => {
+    perms.needServer(user, p.server, 0);
+    db.run("insert into reads select ?1,id,last_message from channels c where server_id=?2 and (thread_of is null or exists(select 1 from reads r where r.user_id=?1 and r.channel_id=c.id)) on conflict do update set message_id=max(message_id,excluded.message_id)", user, p.server);
+    ctx.gateway.resync([user]);
     return { body: {} };
   });
   route("DELETE", "/channels/:channel", ({ user, p }) => {
@@ -5470,6 +5496,49 @@ function social(ctx) {
     need(perms.server(p.user, p.server), 404, "Member not found");
     audit(p.server, user, "removed", getUser(p.user).display);
     ctx.remove(p.user, p.server);
+    return { body: {} };
+  });
+  let timer;
+  const wake = () => {
+    clearTimeout(timer);
+    if (ctx.closed) return;
+    const over = db.all("select server_id,user_id from timeouts where until<=?", Date.now());
+    if (over.length) {
+      db.run("delete from timeouts where until<=?", Date.now());
+      perms.clear();
+      for (const s of new Set(over.map((o) => o.server_id))) ctx.joined(s);
+    }
+    const next = db.get("select min(until) t from timeouts").t;
+    if (next) {
+      timer = setTimeout(wake, Math.min(Math.max(20, next - Date.now()), 36e5));
+      timer.unref();
+    }
+  };
+  setImmediate(wake);
+  ctx.extend.push((user, out) => {
+    for (const s of out.servers) {
+      s.timeout = perms.timeout(user, s.id) || void 0;
+      if (s.perms & P.KICK) s.timeouts = perms.memo("timeouts" + s.id, () => Object.fromEntries(db.all("select user_id,until from timeouts where server_id=?", s.id).map((t) => [t.user_id, t.until])));
+    }
+    return {};
+  });
+  route("PUT", "/servers/:server/members/:user/timeout", ({ user, p, body }) => {
+    target(user, p.server, p.user, P.KICK);
+    need(perms.server(p.user, p.server), 404, "Member not found");
+    need(!(perms.server(p.user, p.server) & P.ADMIN), 400, "Administrators cannot be timed out");
+    const minutes = int(body.minutes, "Length", { min: 1, max: 40320 });
+    db.run("insert into timeouts values(?,?,?) on conflict do update set until=excluded.until", p.server, p.user, Date.now() + minutes * 6e4);
+    audit(p.server, user, "timed out", `${getUser(p.user).display} \xB7 ${minutes < 60 ? minutes + " min" : minutes < 1440 ? Math.round(minutes / 60) + " h" : Math.round(minutes / 1440) + " d"}`);
+    done(p.server);
+    wake();
+    return { body: {} };
+  });
+  route("DELETE", "/servers/:server/members/:user/timeout", ({ user, p }) => {
+    target(user, p.server, p.user, P.KICK);
+    if (db.run("delete from timeouts where server_id=? and user_id=?", p.server, p.user).changes) {
+      audit(p.server, user, "ended the timeout of", getUser(p.user)?.display);
+      done(p.server);
+    }
     return { body: {} };
   });
   route("PUT", "/servers/:server/bans/:user", ({ user, p, body }) => {
