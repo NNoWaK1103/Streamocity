@@ -29,5 +29,8 @@
     "playwright": "^1.66.1",
     "preact": "^11.3.0",
     "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "axe-core": "^4.14.1"
   }
 }
