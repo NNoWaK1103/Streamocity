@@ -5347,7 +5347,7 @@ function push(ctx, { contact, allow, log = console.error } = {}) {
     pump();
   }
   ctx.pushTo = send;
-  const names = (id, server) => server && db.get("select nick from members where server_id=? and user_id=?", server, id)?.nick || ctx.getUser(id).display, clip = (s) => [...s.replace(/\|\|[^]*?\|\|/g, "[spoiler]")].slice(0, 180).join("");
+  const { names, clip } = ctx.words;
   const wanting = (channel) => {
     const c = db.get("select id,server_id,parent_id,thread_of,name from channels where id=?", channel);
     return { c, people: db.all(`select distinct user_id id from push where user_id in(select user_id from ${c.server_id ? "members where server_id" : "recipients where channel_id"}=?)`, c.server_id ?? c.id).map((r) => r.id).filter((u) => ctx.perms.channel(u, channel) & 1) };
@@ -5392,7 +5392,7 @@ function push(ctx, { contact, allow, log = console.error } = {}) {
 
 // chat/server/notify.js
 function notify(ctx) {
-  const { db, perms, route } = ctx;
+  const { db, perms, route, limits } = ctx;
   const read = (user) => Object.fromEntries(db.all("select scope,level,until from notify where user_id=? and (until is null or until>?)", user, Date.now()).map((r) => [r.scope, { level: r.level, until: r.until }]));
   ctx.levelOf = (user, c) => {
     const n = read(user), at = (id) => id && n[id]?.level;
@@ -5414,6 +5414,26 @@ function notify(ctx) {
     const all = read(user);
     ctx.gateway.toUsers([user], "notify", all);
     return { body: {} };
+  });
+  const names = (id, server) => server && db.get("select nick from members where server_id=? and user_id=?", server, id)?.nick || ctx.getUser(id).display, clip = (s) => [...s.replace(/\|\|[^]*?\|\|/g, "[spoiler]")].slice(0, 180).join("");
+  ctx.words = { names, clip };
+  route("GET", "/waiting", ({ user, query }) => {
+    limits.take("waiting:" + user, 20, 60);
+    const at = db.id(), items = [];
+    if (!query.has("after") || db.get("select status from users where id=?", user).status === "dnd") return { body: { at, items } };
+    const after = int(Number(query.get("after")), "After"), open3 = db.all(`select c.id,c.server_id,c.parent_id,c.thread_of,c.name,r.message_id seen from channels c left join reads r on r.channel_id=c.id and r.user_id=?1
+   where c.last_message>max(coalesce(r.message_id,0),?2) and (c.server_id in(select server_id from members where user_id=?1) or c.id in(select channel_id from recipients where user_id=?1)) order by c.last_message desc limit 200`, user, after);
+    for (const c of open3) {
+      if (items.length === 10) break;
+      const level = ctx.levelOf(user, c);
+      if (level === "none" || !(perms.channel(user, c.id) & 1)) continue;
+      const pinged = level === "mentions" || c.thread_of && !c.seen, list = db.all(`select m.author_id author,m.content from messages m where m.channel_id=?1 and m.id>?2 and m.author_id<>?3 and m.author_id not in(select other_id from relations where user_id=?3 and kind='block')
+    ${pinged ? "and exists(select 1 from mentions x where x.message_id=m.id and x.user_id=?3)" : ""} order by m.id desc limit 21`, c.id, Math.max(after, c.seen ?? 0), user);
+      if (!list.length) continue;
+      const [m] = list, more = list.length - 1;
+      items.push({ channel: c.id, title: c.server_id ? `${names(m.author, c.server_id)} in #${c.name}` : names(m.author), body: (clip(m.content) || "Sent a file") + (more ? ` (and ${more > 19 ? "more than 19" : more} more)` : "") });
+    }
+    return { body: { at, items } };
   });
   ctx.onChannelDelete.push((id) => db.run("delete from notify where scope=?", id));
   ctx.onServerDelete.push((id) => db.run("delete from notify where scope=? or scope in(select id from channels where server_id=?)", id, id));

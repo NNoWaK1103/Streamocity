@@ -67,7 +67,7 @@ Every app shows the web client served by your server, so they all update togethe
 - **Android** (`android/`): messages, voice, camera, files and watching streams. Calls keep running in the background. Build with `./gradlew assembleDebug`. It cannot share the phone's screen.
 - **Phones without the app**: open the server address in a browser and add it to the home screen.
 
-Apps ask for a server address or invite link, and require HTTPS except on the same computer. Builds are not signed with a release key, so Windows and Android warn before installing. Android message notifications arrive only while the app is still running, because there is no push service.
+Apps ask for a server address or invite link, and require HTTPS except on the same computer. Builds are not signed with a release key, so Windows and Android warn before installing. With **Phone notifications** on, the Android app shows messages at once while it is running. When it is closed, Android checks your server about every 15 minutes, or less often to save battery. No outside push service is involved, so calls do not ring while the app is closed.
 
 ## Threads, emoji and status
 A thread starts from one message and always has its channel's permissions. Server managers can add custom emoji, used as `:name:` in that server's messages. **Invisible** shows you as offline to everyone else, although sending, typing or joining a call still reveals that you are here. **Do not disturb** silences notifications and incoming call alerts.

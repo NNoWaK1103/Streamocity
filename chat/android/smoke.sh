@@ -17,3 +17,5 @@ see "Set up your server"
 # Android's own test tool can crash too, so only a crash of this app counts.
 if adb logcat -d | grep -A2 "FATAL EXCEPTION" | grep "Process: app.openstream.chat"; then exit 1; fi
 echo "Android app: installs, connects and shows the server page"
+node chat/android/notify.mjs
+if adb logcat -d | grep -A2 "FATAL EXCEPTION" | grep "Process: app.openstream.chat"; then exit 1; fi
