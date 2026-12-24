@@ -33,7 +33,9 @@ test('creating a webhook in the interface',{timeout:30000},async()=>{
  const s=await start({publicDir:'chat/public'}),browser=await chromium.launch(),problems=[]
  try{
   const w=await s.world(),c=await browser.newContext({viewport:{width:1000,height:760},colorScheme:'dark'}),[name,value]=w.owner.cookie().split('=');await c.addCookies([{name,value,url:s.base,httpOnly:true,sameSite:'Strict'}]);const p=await c.newPage();p.setDefaultTimeout(6000);p.on('pageerror',e=>problems.push(e.message));await p.goto(s.base)
-  await p.getByRole('button',{name:'Settings for general'}).click();await p.getByRole('tab',{name:'Webhooks'}).click();await p.getByLabel('Name shown').fill('Builds');await p.getByRole('button',{name:'Create webhook'}).click();const url=await p.locator('.made .key').innerText();if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/webhook.png'})
+  // The list arrives late. What was typed in the meantime must stay.
+  await p.route('**/webhooks',async r=>{if(r.request().method()==='GET')await new Promise(ok=>setTimeout(ok,400));await r.continue()});const listed=p.waitForResponse(r=>r.url().endsWith('/webhooks'))
+  await p.getByRole('button',{name:'Settings for general'}).click();await p.getByRole('tab',{name:'Webhooks'}).click();await p.getByLabel('Name shown').fill('Builds');await listed;await p.waitForTimeout(100);assert.equal(await p.getByLabel('Name shown').inputValue(),'Builds');await p.getByRole('button',{name:'Create webhook'}).click();const url=await p.locator('.made .key').innerText();if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/webhook.png'})
   assert.equal((await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:'{"content":"It **works**"}'})).status,204);await p.getByRole('button',{name:'Close',exact:true}).click();await p.locator('.message',{hasText:'It works'}).getByText('Bot',{exact:true}).waitFor();assert.deepEqual(problems,[]);assert.deepEqual(s.errors,[])
  }finally{await browser.close();await s.stop()}
 })
