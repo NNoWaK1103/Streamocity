@@ -19,7 +19,7 @@ async function stage(fn,names=['ann','bob']){
   for(const n of names){const u=people[n]=await s.user(n,w.code);u.page=await device(u)}
   for(const n of names)await until(()=>db.get('select 1 from keys where user_id=?',people[n].id))
   const chat=async(from,...to)=>(await from.call('POST','/dms',{users:to.map(u=>u.id)})).body.id
-  const show=async(p,id)=>{await p.goto(s.base+'/#/c/'+id);await p.reload();await p.getByRole('log').waitFor()}
+  const show=async(p,id)=>{await p.goto('about:blank');await p.goto(s.base+'/#/c/'+id);await p.getByRole('log').waitFor()}
   const say=async(p,text)=>{await p.getByLabel('Message',{exact:true}).fill(text);await p.keyboard.press('Enter')},sees=(p,text)=>p.getByRole('log').getByText(text).first().waitFor()
   // Everything the server has on disk, including what it deleted but did not overwrite.
   const disk=()=>{const out=[];const walk=d=>{for(const f of readdirSync(d)){const at=join(d,f);statSync(at).isDirectory()?walk(at):out.push(readFileSync(at))}};walk(dir);return Buffer.concat(out)}
