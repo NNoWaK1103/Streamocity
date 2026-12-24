@@ -22,10 +22,11 @@ function Share(){
  const total=(p.bitrate+audio)/1000
  return <Modal title="Share your screen"><Form label="Choose what to share" submit={async f=>{
   pref.set('preset',id);pref.set('shareAudio',audio)
-  try{await shareScreen(id,{codec:f.codec,audio});set({modal:null})}catch(e){if(e.name==='NotAllowedError'||e.name==='AbortError')return;throw Error('Screen capture is not available here')}
+  try{pref.set('adapt',f.adapt==='on');await shareScreen(id,{codec:f.codec,audio,adapt:f.adapt==='on'});set({modal:null})}catch(e){if(e.name==='NotAllowedError'||e.name==='AbortError')return;throw Error('Screen capture is not available here')}
  }}><fieldset class="presets"><legend>Quality</legend>{presets.map(x=><label key={x.id}><input type="radio" name="preset" value={x.id} checked={x.id===id} onChange={()=>setId(x.id)}/><b>{x.name}</b><small>{x.height}p{x.fps} · {x.bitrate<1e6?x.bitrate/1000+' kbps':x.bitrate/1e6+' Mbps'}</small></label>)}</fieldset>
   <label class="field"><span>Sound</span><select value={audio} onChange={e=>setAudio(+e.currentTarget.value)}><option value={0}>No sound</option><option value={48000}>Saver · 48 kbps</option><option value={64000}>Stereo · 64 kbps</option><option value={96000}>Stereo · 96 kbps</option></select></label>
   <label class="field"><span>Codec</span><select name="codec" disabled={!!p.codec}><option value="auto">Auto · low power</option><option value="AV1" selected={p.codec==='AV1'}>Prefer AV1</option><option value="H264">Prefer H.264</option><option value="H265">Prefer H.265</option><option value="VP9">Prefer VP9</option><option value="VP8">Prefer VP8</option></select></label>
+  <label class="check"><input type="checkbox" name="adapt" defaultChecked={pref.get('adapt',true)}/> Shrink the picture for viewers who cannot keep up</label>
   <p class="dim">Up to {total<1000?Math.round(total)+' kbps':(total/1000).toFixed(1)+' Mbps'} of upload for each person watching. Nothing is sent until someone watches.</p></Form></Modal>
 }
 function Video({stream,muted,label,sound}){
