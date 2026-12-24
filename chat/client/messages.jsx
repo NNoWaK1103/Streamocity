@@ -23,7 +23,7 @@ const Message=memo(function Message({m,joined,editing,author,color,manage,write,
   {m.reply&&<button type="button" class="quote" onClick={()=>jump(m.reply.id)}><Icon name="reply"/><b>{m.reply.author?nameOf(m.reply.author):''}</b><span>{m.reply.author?m.reply.content||'Attachment':'Original message was deleted'}</span></button>}
   {joined?<time class="stamp" title={full(m.time)}>{time(m.time)}</time>:<button type="button" class="face" aria-label={`Profile of ${author}`} onClick={()=>slots.profile?.(m.author,sid)}><Avatar id={m.author}/></button>}
   <div class="content">
-   {!joined&&<div class="head"><b style={color?{color}:undefined}>{author}</b><time title={full(m.time)}>{when(m.time)}</time>{m.pinned&&<Icon name="pin"/>}</div>}
+   {!joined&&<div class="head"><b style={color?{color}:undefined}>{author}</b>{!!state.users.get(m.author)?.bot&&<i class="bot">Bot</i>}<time title={full(m.time)}>{when(m.time)}</time>{m.pinned&&<Icon name="pin"/>}</div>}
    {m.forward&&<small class="forwarded"><Icon name="forward"/> Forwarded from {m.forward}</small>}
    {editing?<EditBox m={m}/>:m.content&&<Rich text={m.content}/>}
    {m.edited&&!editing&&<small class="edited" title={full(m.edited)}>edited</small>}

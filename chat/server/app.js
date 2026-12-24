@@ -15,6 +15,7 @@ import {files as attachments} from './files.js'
 import {search} from './search.js'
 import {push} from './push.js'
 import {notify} from './notify.js'
+import {webhooks} from './webhooks.js'
 import {account} from './account.js'
 import {events} from './events.js'
 import {polls} from './polls.js'
@@ -38,6 +39,7 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
  polls(ctx)
  events(ctx)
  account(ctx)
+ webhooks(ctx)
  notify(ctx)
  const pushes=push(ctx,{log,...pushOptions})
  const files=new Map()
@@ -55,16 +57,18 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
   'Permissions-Policy':'camera=(self),microphone=(self),display-capture=(self),geolocation=()',
   'Content-Security-Policy':"default-src 'self';img-src 'self' blob: data:;media-src 'self' blob:;style-src 'self' 'unsafe-inline';connect-src 'self';object-src 'none';base-uri 'none';frame-ancestors 'none';form-action 'self'",
   ...(secure?{'Strict-Transport-Security':'max-age=31536000'}:{})}
- async function json(req){
+ async function json(req,max=65536){
   need((req.headers['content-type']??'').startsWith('application/json'),415,'Send JSON')
   const parts=[];let size=0
-  for await(const c of req){size+=c.length;need(size<=65536,413,'That is too large');parts.push(c)}
+  for await(const c of req){size+=c.length;need(size<=max,413,'That is too large');parts.push(c)}
   try{const v=JSON.parse(Buffer.concat(parts));need(v&&typeof v==='object'&&!Array.isArray(v),400,'Bad request');return v}
   catch(e){throw e instanceof Fail?e:new Fail(400,'Bad request')}
  }
+ ctx.json=json
  async function api(req,res,url){
   const session=auth.session(cookie(req)),change=!['GET','HEAD'].includes(req.method)
-  if(change)need(goodOrigin(req),403,'Request came from another site')
+  // Programs calling a webhook have no page behind them. Its secret address is what counts.
+  if(change&&!url.pathname.startsWith('/api/hooks/'))need(goodOrigin(req),403,'Request came from another site')
   const info={user:session?.user,session:session?.hash,ip:address(req),agent:req.headers['user-agent'],query:url.searchParams}
   for(const h of ctx.raw)if(await h(req,res,url,info))return
   const out=await ctx.handle(req.method,url.pathname,{...info,body:change&&(req.headers['content-length']>0||req.headers['transfer-encoding'])?await json(req):{}})
