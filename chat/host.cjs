@@ -3361,7 +3361,7 @@ var require_stream = __commonJS({
       };
       duplex._final = function(callback) {
         if (ws.readyState === ws.CONNECTING) {
-          ws.once("open", function open2() {
+          ws.once("open", function open3() {
             duplex._final(callback);
           });
           return;
@@ -3382,7 +3382,7 @@ var require_stream = __commonJS({
       };
       duplex._write = function(chunk, encoding, callback) {
         if (ws.readyState === ws.CONNECTING) {
-          ws.once("open", function open2() {
+          ws.once("open", function open3() {
             duplex._write(chunk, encoding, callback);
           });
           return;
@@ -4295,7 +4295,7 @@ var import_node_crypto2 = require("node:crypto");
 var publicUser = "id,username,display,bio,color,avatar,note,case when status='invisible' then 'online' else status end status,case when username like 'hook:%' then 1 end bot";
 function build({ db, perms, auth: auth2, limits, config }) {
   const routes = [];
-  const route = (method, path, fn, open2 = false) => routes.push({ method, open: open2, fn, match: new RegExp("^/api" + path.replace(/:(\w+)/g, (_, n) => `(?<${n}>[^/]+)`) + "$") });
+  const route = (method, path, fn, open3 = false) => routes.push({ method, open: open3, fn, match: new RegExp("^/api" + path.replace(/:(\w+)/g, (_, n) => `(?<${n}>[^/]+)`) + "$") });
   const ctx = { db, perms, route };
   const getUser = (id) => db.get(`select ${publicUser} from users where id=?`, id);
   const marks = (n) => Array(n).fill("?").join(",");
@@ -4831,6 +4831,7 @@ function voice(ctx, { ice = [], turn, limit = 10 } = {}) {
 // chat/server/files.js
 var import_node_fs = require("node:fs");
 var import_promises = require("node:fs/promises");
+var import_node_events = require("node:events");
 var import_node_crypto4 = require("node:crypto");
 var import_node_path = require("node:path");
 var import_promises2 = require("node:stream/promises");
@@ -4850,6 +4851,7 @@ function sniff(b) {
 function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 * 1024, idle = 3e4 }) {
   const { db, perms, limits } = ctx, path = (id) => (0, import_node_path.join)(dir, id), busy = /* @__PURE__ */ new Map();
   (0, import_node_fs.mkdirSync)(dir, { recursive: true, mode: 448 });
+  for (const f of (0, import_node_fs.readdirSync)(dir)) if (f.endsWith(".part")) (0, import_node_fs.unlinkSync)((0, import_node_path.join)(dir, f));
   const erase = (ids) => {
     for (const { id } of ids) (0, import_promises.unlink)(path(id)).catch(() => {
     });
@@ -4869,7 +4871,7 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
       if (!moved) req.destroy();
       moved = false;
     }, idle);
-    const id = (0, import_node_crypto4.randomBytes)(18).toString("base64url"), part = path(id + ".part");
+    const id = (0, import_node_crypto4.randomBytes)(18).toString("base64url"), part2 = path(id + ".part");
     let size = 0, head = Buffer.alloc(0);
     try {
       await (0, import_promises2.pipeline)(req, async function* (source) {
@@ -4880,12 +4882,12 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
           if (head.length < 16) head = Buffer.concat([head, c.subarray(0, 16)]);
           yield c;
         }
-      }, (0, import_node_fs.createWriteStream)(part, { mode: 384 }));
+      }, (0, import_node_fs.createWriteStream)(part2, { mode: 384 }));
       need(size === claimed, 400, "The upload was interrupted");
-      await (0, import_promises.rename)(part, path(id));
+      await (0, import_promises.rename)(part2, path(id));
       return { id, size, type: sniff(head) };
     } catch (e) {
-      await (0, import_promises.unlink)(part).catch(() => {
+      await (0, import_promises.unlink)(part2).catch(() => {
       });
       throw e.code === "ERR_STREAM_PREMATURE_CLOSE" || e.code === "ECONNRESET" ? Object.assign(e, { quiet: true }) : e;
     } finally {
@@ -4907,6 +4909,96 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
     }
     return n.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069/\\]/g, "").trim().slice(-120) || "file";
   };
+  const parts = /* @__PURE__ */ new Map(), forget = (id, u) => {
+    parts.delete(id);
+    u.req?.destroy();
+    if (!u.file) (0, import_promises.unlink)(path(id + ".part")).catch(() => {
+    });
+  };
+  const part = (user, id) => {
+    const u = parts.get(id);
+    need(u?.user === user, 404, "That upload has expired. Add the file again.");
+    u.at = Date.now();
+    return u;
+  };
+  ctx.route("POST", "/channels/:channel/uploads", ({ user, p, body }) => {
+    limits.take("upload:" + user, 30, 60);
+    perms.needChannel(user, p.channel, P.VIEW | P.SEND | P.ATTACH);
+    const size = int(body.size, "Size"), mine = [...parts.values()].filter((u) => u.user === user && !u.file);
+    need(size > 0, 400, "The file is empty");
+    need(size <= maxFile, 413, `Files can be at most ${Math.round(maxFile / 1048576)} MB`);
+    need(mine.length < 20, 429, "Wait for your other uploads to finish");
+    need(db.get("select coalesce(sum(size),0) n from files where user_id=?", user).n + mine.reduce((n, u) => n + u.size, 0) + size <= quota, 413, "You have used all of your upload space");
+    const id = (0, import_node_crypto4.randomBytes)(18).toString("base64url");
+    parts.set(id, { user, channel: Number(p.channel), size, have: 0, name: clean(encodeURIComponent(String(body.name ?? "file").slice(0, 300).toWellFormed())), w: side(body.width), h: side(body.height), at: Date.now() });
+    return { status: 201, body: { id } };
+  });
+  ctx.route("GET", "/uploads/:upload", ({ user, p }) => {
+    const u = part(user, p.upload);
+    return { body: { have: u.have, file: u.file } };
+  });
+  ctx.route("DELETE", "/uploads/:upload", ({ user, p }) => {
+    const u = part(user, p.upload);
+    if (!u.file) forget(p.upload, u);
+    return { body: {} };
+  });
+  async function resume(req, user, id, from) {
+    const u = part(user, id);
+    while (u.req) {
+      u.req.destroy();
+      await u.done;
+    }
+    if (u.file) return u;
+    need(parts.get(id) === u, 404, "That upload has expired. Add the file again.");
+    need(from === u.have, 409, "Ask where to continue");
+    const claimed = Number(req.headers["content-length"]);
+    need(claimed > 0 && u.have + claimed <= u.size, 400, "That is more than the file holds");
+    let moved = true, free;
+    u.req = req;
+    u.done = new Promise((r) => free = r);
+    req.upload = true;
+    const watch = setInterval(() => {
+      if (!moved) req.destroy();
+      moved = false;
+    }, idle), to = (0, import_node_fs.createWriteStream)(path(id + ".part"), { flags: u.have ? "r+" : "w", start: u.have, mode: 384 });
+    try {
+      try {
+        await (0, import_promises2.pipeline)(req, async function* (source) {
+          for await (const c of source) {
+            moved = true;
+            u.at = Date.now();
+            yield c;
+          }
+        }, to);
+      } finally {
+        if (!to.closed) await (0, import_node_events.once)(to, "close").catch(() => {
+        });
+        try {
+          u.have = (0, import_node_fs.statSync)(path(id + ".part")).size;
+        } catch {
+          u.have = 0;
+        }
+      }
+      if (u.have === u.size && parts.get(id) === u) {
+        perms.needChannel(user, u.channel, P.VIEW | P.SEND | P.ATTACH);
+        const f = await (0, import_promises.open)(path(id + ".part")), head = Buffer.alloc(16);
+        let type;
+        try {
+          type = sniff(head.subarray(0, (await f.read(head, 0, 16, 0)).bytesRead));
+        } finally {
+          await f.close();
+        }
+        await (0, import_promises.rename)(path(id + ".part"), path(id));
+        save({ id, size: u.size, type }, user, "attachment", u.name, u.channel, u.w, u.h);
+        u.file = { id, name: u.name, type, size: u.size, width: u.w, height: u.h };
+      }
+      return u;
+    } finally {
+      clearInterval(watch);
+      u.req = null;
+      free();
+    }
+  }
   const reply2 = (res, status, body) => res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }).end(JSON.stringify(body));
   async function picture(req, user) {
     const f = await receive(req, user, 1024 * 1024);
@@ -4927,6 +5019,13 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
       const f = await receive(req, info.user, maxFile), name = clean(req.headers["x-file-name"]), w = side(req.headers["x-width"]), h = side(req.headers["x-height"]);
       save(f, info.user, "attachment", name, channel, w, h);
       reply2(res, 201, { file: { id: f.id, name, type: f.type, size: f.size, width: w, height: h } });
+      return true;
+    }
+    if (req.method === "PUT" && (m = /^\/api\/uploads\/([\w-]{24})$/.exec(p))) {
+      need(info.user, 401, "Sign in to continue");
+      limits.take("part:" + info.user, 120, 60);
+      const u = await resume(req, info.user, m[1], Number(url.searchParams.get("from")));
+      reply2(res, 200, { have: u.have, file: u.file });
       return true;
     }
     if (req.method === "PUT" && p === "/api/me/avatar") {
@@ -5100,7 +5199,10 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
     drop("id in(select file_id from emojis where server_id=?)", id);
     drop("id in(select file_id from sounds where server_id=?)", id);
   });
-  const tidy = () => drop("kind='attachment' and message_id is null and created<?", Date.now() - 864e5);
+  const tidy = () => {
+    for (const [id, u] of parts) if (Date.now() - u.at > 36e5) forget(id, u);
+    drop("kind='attachment' and message_id is null and created<?", Date.now() - 864e5);
+  };
   tidy();
   const timer = setInterval(tidy, 36e5);
   timer.unref();
@@ -5176,8 +5278,8 @@ function push(ctx, { contact, allow, log = console.error } = {}) {
     pair = JSON.stringify({ open: b64(k.getPublicKey()), secret: b64(k.getPrivateKey()) });
     db.run("insert into settings values('push',?)", pair);
   }
-  const { open: open2, secret } = JSON.parse(pair), point = raw(open2), signer = (0, import_node_crypto5.createPrivateKey)({ format: "jwk", key: { kty: "EC", crv: "P-256", d: secret, x: b64(point.subarray(1, 33)), y: b64(point.subarray(33)) } });
-  ctx.extend.push(() => ({ push: open2 }));
+  const { open: open3, secret } = JSON.parse(pair), point = raw(open3), signer = (0, import_node_crypto5.createPrivateKey)({ format: "jwk", key: { kty: "EC", crv: "P-256", d: secret, x: b64(point.subarray(1, 33)), y: b64(point.subarray(33)) } });
+  ctx.extend.push(() => ({ push: open3 }));
   const trusted = (v) => {
     try {
       const u = new URL(v);
@@ -5197,7 +5299,7 @@ function push(ctx, { contact, allow, log = console.error } = {}) {
   const queue = [];
   let active = 0, closed = false, warned = 0;
   async function deliver({ sub, data, ttl }) {
-    const r = await fetch(sub.endpoint, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(1e4), headers: { TTL: String(ttl), Urgency: "high", "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", Authorization: `vapid t=${token(new URL(sub.endpoint).origin)}, k=${open2}` }, body: encrypt(data, sub) });
+    const r = await fetch(sub.endpoint, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(1e4), headers: { TTL: String(ttl), Urgency: "high", "Content-Encoding": "aes128gcm", "Content-Type": "application/octet-stream", Authorization: `vapid t=${token(new URL(sub.endpoint).origin)}, k=${open3}` }, body: encrypt(data, sub) });
     await r.body?.cancel();
     if (closed) return;
     if (r.status === 404 || r.status === 410) db.run("delete from push where endpoint=?", sub.endpoint);

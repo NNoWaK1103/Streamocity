@@ -104,6 +104,9 @@ People who can remove members can also time someone out for 5 minutes to 4 weeks
 ## Files
 Large PNG, JPEG and WebP pictures are resized to 2048 pixels before upload. JPEG photos are always redrawn, which removes location and camera details. Other files are sent unchanged and keep any details stored inside them. The server decides a file's type from its contents, and unknown types always download instead of opening. Attachments follow the permissions of their channel.
 
+## Poor connections
+Messages written while offline are kept until the page is closed, and go out once, in order, when the connection returns. After ten minutes the app asks before sending. Uploads continue from where they stopped, for up to an hour. If the server goes silent for about a minute, the app opens a new connection by itself.
+
 ## Watch together
 In a call, choose **Watch a file together** and pick a video. Everyone else picks their own copy. Play, pause and seek are shared, small drift is corrected by a slight speed change, and no video is sent. Files must be in a format the browser can play. The file name, length and size are shared with the call. The file itself stays on each computer.
 

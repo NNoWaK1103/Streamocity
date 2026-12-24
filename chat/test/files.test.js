@@ -63,3 +63,20 @@ run('search finds words, people and files only where someone can look',async s=>
  await w.owner.call('PATCH','/messages/'+m.id,{content:'nachos'});assert.deepEqual(await find(ann,'cafe'),[]);assert.deepEqual(await find(ann,'nachos'),['nachos'])
  await w.owner.call('DELETE','/channels/'+w.general);assert.equal(s.app.db.get("select count(*) n from messages_fts where messages_fts match 'nachos'").n,0,'deleting a channel clears its search entries')
 })
+test('an interrupted upload continues, and only for its owner',async()=>{
+ const s=await start({maxFile:1000000,quota:1500000})
+ try{
+  const w=await s.world(),ann=await s.user('ann',w.code),begin=(u,size,extra)=>u.call('POST',`/channels/${w.general}/uploads`,{size,name:'big.bin',...extra}),put=(u,id,from,body)=>fetch(`${s.base}/api/uploads/${id}?from=${from}`,{method:'PUT',headers:{origin:s.base,cookie:u.cookie()},body}).then(async r=>({status:r.status,body:await r.json()}))
+  for(const [size,status] of [[0,400],[-1,400],[1.5,400],['9',400],[1000001,413]])assert.equal((await begin(ann,size)).status,status,String(size))
+  const whole=Buffer.from(Array.from({length:300000},(_,i)=>i*7%251)),{id}=(await begin(ann,whole.length)).body
+  assert.equal((await put(w.owner,id,0,whole)).status,404);assert.equal((await w.owner.call('GET','/uploads/'+id)).status,404);assert.equal((await w.owner.call('DELETE','/uploads/'+id)).status,404)
+  assert.equal((await put(ann,id,5,whole.subarray(5))).status,409);assert.equal((await put(ann,id,0,Buffer.alloc(300001))).status,400)
+  assert.deepEqual((await put(ann,id,0,whole.subarray(0,100000))).body,{have:100000});assert.equal((await ann.call('GET','/uploads/'+id)).body.have,100000);assert.equal((await put(ann,id,0,whole.subarray(0,100000))).status,409)
+  const {file}=(await put(ann,id,100000,whole.subarray(100000))).body;assert.equal(file.size,300000);assert.deepEqual((await ann.call('GET','/uploads/'+id)).body.file,file)
+  assert.ok(Buffer.from(await (await fetch(`${s.base}/api/files/${file.id}`,{headers:{cookie:ann.cookie()}})).arrayBuffer()).equals(whole))
+  // Space is set aside when an upload starts, and handed back when it is cancelled.
+  const two=(await begin(ann,1000000)).body.id;assert.equal((await begin(ann,300000)).status,413);await ann.call('DELETE','/uploads/'+two);assert.equal((await begin(ann,300000)).status,201)
+  // Losing access during an upload means the file is not kept.
+  const late=(await begin(ann,10)).body.id;await w.owner.call('DELETE',`/servers/${w.server}/members/${ann.id}`);assert.ok([403,404].includes((await put(ann,late,0,Buffer.alloc(10))).status));assert.equal(s.app.db.get('select count(*) n from files').n,1);assert.deepEqual(s.errors,[])
+ }finally{await s.stop()}
+})
