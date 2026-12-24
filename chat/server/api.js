@@ -205,7 +205,7 @@ export function build({db,perms,auth,limits,config}){
  }
  route('DELETE','/servers/:server/members/me',({user,p})=>{
   perms.needServer(user,p.server,0)
-  need(db.get('select owner_id from servers where id=?',p.server).owner_id!==user,400,'Owners cannot leave. Delete the server instead.')
+  need(db.get('select owner_id from servers where id=?',p.server).owner_id!==user,400,'Owners cannot leave. Hand the server to someone else first, or delete it.')
   ctx.remove(user,p.server);return {body:{}}
  })
  const parentIn=(value,server,kind)=>{

@@ -16,7 +16,7 @@ slots.channelExtra.push(({c})=>{
  const s=useStore(),list=threadsOf(c.id).filter(t=>t.id===s.channel||t.mentions||t.read&&Date.now()-time(t)<WEEK).slice(0,8)
  return list.length?<ul class="threads">{list.map(t=><li key={t.id}><div class={'row'+(t.id===s.channel?' on':'')+(unread(t)?' unread':'')}><button type="button" onClick={()=>open(t.id)}><Icon name="thread"/><span>{t.name}</span>{!!t.mentions&&<i class="badge">{t.mentions}</i>}</button></div></li>)}</ul>:null
 })
-function List({c}){const list=threadsOf(c.id);return <Modal title={`Threads in #${c.name}`}>{!list.length?<p class="dim">Hover over a message and choose Start thread.</p>:<ul class="rows">{list.map(t=><li key={t.id}><button type="button" onClick={()=>{close();open(t.id)}}><Icon name="thread"/><b>{t.name}</b></button><time>{when(time(t))}</time></li>)}</ul>}</Modal>}
+function List({c}){const list=threadsOf(c.id);return <Modal title={`Threads in #${c.name}`}>{!list.length?<p class="dim">Choose More on a message, then Start thread.</p>:<ul class="rows">{list.map(t=><li key={t.id}><button type="button" onClick={()=>{close();open(t.id)}}><Icon name="thread"/><b>{t.name}</b></button><time>{when(time(t))}</time></li>)}</ul>}</Modal>}
 slots.header.unshift(({c})=>c.server&&c.kind==='text'?c.thread?can(c,P.MANAGE_CHANNELS)&&<IconButton icon="trash" label="Delete thread" onClick={()=>confirmModal('Delete this thread?','All of its messages are deleted. This cannot be undone.','Delete',async()=>{const p=c.parent;await call('DELETE','/channels/'+c.id);open(p)})}/>:<IconButton icon="thread" label="Threads" onClick={()=>set({modal:()=><List c={c}/>})}/>:null)
 // --- Status
 const names=[['online','Online'],['idle','Away'],['dnd','Do not disturb'],['invisible','Invisible']]

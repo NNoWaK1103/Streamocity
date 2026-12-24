@@ -16,10 +16,21 @@ function EditBox({m}){
  return <div class="editor"><textarea ref={ref} defaultValue={m.content} maxlength="4000" aria-label="Edit message" onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();set({editing:0})}else if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();save()}}}/>
   <small><button type="button" class="text" onClick={save}>Save</button> · <button type="button" class="text" onClick={()=>set({editing:0})}>Cancel</button></small></div>
 }
+// Less common actions, with their names written out. It opens upwards when there is no room below.
+function More({close,up,children}){
+ const ref=useRef()
+ useEffect(()=>{
+  const from=document.activeElement,items=()=>[...ref.current.querySelectorAll('button')]
+  const key=e=>{const all=items(),i=all.indexOf(document.activeElement);if(e.key==='Escape'){e.stopPropagation();close();from?.focus?.()}else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();all[(i+(e.key==='ArrowDown'?1:all.length-1))%all.length]?.focus()}}
+  items()[0]?.focus({preventScroll:true});const t=setTimeout(()=>document.addEventListener('click',close));document.addEventListener('keydown',key,true)
+  return ()=>{clearTimeout(t);document.removeEventListener('click',close);document.removeEventListener('keydown',key,true)}
+ },[])
+ return <div ref={ref} class={'more-menu'+(up?' up':'')} role="group" aria-label="More actions">{children}</div>
+}
 const Message=memo(function Message({m,joined,editing,author,color,manage,write,mine,highlight,jump,sid,hidden,inThread}){
- const [picking,setPicking]=useState(false),[shown,setShown]=useState(false)
+ const [picking,setPicking]=useState(false),[shown,setShown]=useState(false),[more,setMore]=useState('')
  if(hidden&&!shown)return <li id={'m'+m.id} class="message"><span/><button type="button" class="text" onClick={()=>setShown(true)}>Blocked message. Show it</button></li>
- return <li id={'m'+m.id} class={`message${joined?' joined':''}${highlight?' hit':''}${picking?' active':''}`}>
+ return <li id={'m'+m.id} class={`message${joined?' joined':''}${highlight?' hit':''}${picking||more?' active':''}`}>
   {m.reply&&<button type="button" class="quote" onClick={()=>jump(m.reply.id)}><Icon name="reply"/><b>{m.reply.author?nameOf(m.reply.author):''}</b><span>{m.reply.author?m.reply.content||'Attachment':'Original message was deleted'}</span></button>}
   {joined?<time class="stamp" title={full(m.time)}>{time(m.time)}</time>:<button type="button" class="face" aria-label={`Profile of ${author}`} onClick={()=>slots.profile?.(m.author,sid)}><Avatar id={m.author}/></button>}
   <div class="content">
@@ -34,11 +45,14 @@ const Message=memo(function Message({m,joined,editing,author,color,manage,write,
    {write&&quick.slice(0,3).map(e=><button type="button" class="icon-button quick" key={e} aria-label={'React '+e} onClick={()=>react(m,e,m.reactions.find(r=>r.emoji===e)?.mine)}>{e}</button>)}
    {write&&<IconButton icon="smile" label="Add reaction" onClick={()=>setPicking(!picking)}/>}
    {write&&<IconButton icon="reply" label="Reply" onClick={()=>{set({reply:m});document.querySelector('.composer textarea')?.focus()}}/>}
+   {mine&&write&&!m.poll&&!m.forward&&<IconButton icon="edit" label="Edit" onClick={()=>set({editing:m.id})}/>}
+   <IconButton icon="more" label="More" aria-expanded={!!more} onClick={e=>{const low=e.currentTarget.getBoundingClientRect().bottom,end=e.currentTarget.closest('.scroll')?.getBoundingClientRect().bottom??innerHeight;setMore(more?'':low+300>end?'up':'down')}}/>
+   {more&&<More up={more==='up'} close={()=>setMore('')}>
    {write&&sid&&!inThread&&!m.thread&&<IconButton icon="thread" label="Start thread" onClick={()=>slots.startThread(m)}/>}
    {slots.messageAction.map((X,i)=><X key={i} m={m}/>)}
-   {mine&&write&&!m.poll&&!m.forward&&<IconButton icon="edit" label="Edit" onClick={()=>set({editing:m.id})}/>}
    {manage&&<IconButton icon="pin" label={m.pinned?'Unpin':'Pin'} onClick={()=>attempt('PUT',`/messages/${m.id}/pin`,{pinned:!m.pinned})}/>}
    {(mine||manage==='all')&&<IconButton icon="trash" label="Delete" class="red" onClick={()=>removeMessage(m)}/>}
+   </More>}
   </div>
   {picking&&<EmojiPicker close={()=>setPicking(false)} pick={e=>{setPicking(false);react(m,e,false)}}/>}
  </li>

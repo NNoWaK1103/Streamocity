@@ -13,6 +13,7 @@ import {build} from './api.js'
 import {voice} from './voice.js'
 import {files as attachments} from './files.js'
 import {search} from './search.js'
+import {keep} from './keep.js'
 import {push} from './push.js'
 import {notify} from './notify.js'
 import {webhooks} from './webhooks.js'
@@ -35,6 +36,7 @@ export function createApp({beat,patience={request:60000,upload:30000},database='
  const temporary=filesDir?undefined:mkdtempSync(join(tmpdir(),'openstream-chat-'))
  const uploads=attachments(ctx,{dir:filesDir??temporary,maxFile,quota,idle:patience.upload})
  search(ctx)
+ keep(ctx)
  threads(ctx)
  polls(ctx)
  events(ctx)

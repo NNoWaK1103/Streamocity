@@ -59,13 +59,29 @@ function Video({stream,muted,label,ready}){
  useEffect(()=>{ref.current.muted=!!muted},[muted])
  return <video ref={ref} class={waiting?'waiting':undefined} aria-hidden={waiting||undefined} autoplay playsinline muted={muted} aria-label={label} onDblClick={e=>e.currentTarget.requestFullscreen?.()}/>
 }
+// Its own video element, so the window stays open while you look at other channels.
+const canPop=()=>!!document.pictureInPictureEnabled
+function Popped(){
+ const s=useStore(),ref=useRef(),p=s.popped,i=p&&voice.ins.get(p.key),shows=i&&!i.failed&&picture(i)
+ useEffect(()=>{if(p&&!shows)set({popped:null})},[p,shows])
+ useEffect(()=>{const v=ref.current;if(!v||!shows)return;v.srcObject=shows;v.play().catch(()=>{});return ()=>{v.srcObject=null}},[shows])
+ useEffect(()=>{
+  const v=ref.current;if(!v)return
+  const show=()=>v.requestPictureInPicture().catch(()=>{toast('This browser could not open the window');set({popped:null})}),gone=()=>set({popped:null})
+  if(v.readyState)show();else v.addEventListener('loadedmetadata',show,{once:true})
+  v.addEventListener('leavepictureinpicture',gone);return ()=>{v.removeEventListener('loadedmetadata',show);v.removeEventListener('leavepictureinpicture',gone);if(document.pictureInPictureElement===v)document.exitPictureInPicture().catch(()=>{})}
+ },[p?.key,!!shows])
+ useEffect(()=>{if(ref.current)ref.current.muted=!!(p?.quiet||voice.deaf)})
+ return shows?<video ref={ref} class="popped" aria-hidden="true" playsinline/>:null
+}
+slots.panel.push(Popped)
 function Stream({m,kind}){
- const s=useStore(),box=useRef(),mine=m.peer===voice.self,i=voice.ins.get(m.peer+':'+kind),name=nameOf(m.user),own=voice[kind],[quiet,setQuiet]=useState(false),[drawn,setDrawn]=useState('')
+ const s=useStore(),key=m.peer+':'+kind,out=s.popped?.key===key,box=useRef(),mine=m.peer===voice.self,i=voice.ins.get(m.peer+':'+kind),name=nameOf(m.user),own=voice[kind],[quiet,setQuiet]=useState(false),[drawn,setDrawn]=useState('')
  const x=i?.stats,shows=picture(i),seen=viewers(kind)
- return <figure class={'tile stream '+kind} ref={box}>{mine?own&&<Video stream={own.stream} muted label={`Your ${kind}`}/>:shows&&!i.failed?kind==='screen'?<Watched stream={shows} muted={quiet||voice.deaf} label={`${name}'s ${kind}`} shown={setDrawn}/>:<Video stream={shows} muted={quiet||voice.deaf} label={`${name}'s ${kind}`}/>
+ return <figure class={'tile stream '+kind} ref={box}>{mine?own&&<Video stream={own.stream} muted label={`Your ${kind}`}/>:shows&&!i.failed?kind==='screen'?<Watched stream={shows} muted={quiet||out||voice.deaf} label={`${name}'s ${kind}`} shown={setDrawn}/>:<Video stream={shows} muted={quiet||out||voice.deaf} label={`${name}'s ${kind}`}/>
   :<div class="offer"><Avatar id={m.user}/><p>{i?.failed?'Could not connect to this stream.':i?'Connecting…':`${name} is sharing ${kind==='screen'?'their screen':'video'}`}</p>{(!i||i.failed)&&<button type="button" class="primary" onClick={()=>watch(m.peer,kind)}>{i?'Try again':'Watch'}</button>}</div>}
   <figcaption><span>{mine?kind==='screen'?`You · ${seen} watching`:'You':name}</span>{x&&kind==='screen'&&<small>{x.width}×{x.height} · {Math.round(x.fps??0)} fps · {x.codec}{x.kbps!==undefined&&` · ${x.kbps} kbps`}{x.route==='relayed'&&' · relayed'}{i.from!==i.peer&&` · passed on by ${nameOf(voice.members.get(voice.channel)?.find(p=>p.peer===i.from)?.user)}`}{!!passing(i)&&` · you pass it on to ${passing(i)}`}{drawn&&` · shown at ${drawn}`}</small>}
-   <span class="end">{i?.stream&&i.sound&&<IconButton icon="voice" off={quiet} label={quiet?'Unmute stream':'Mute stream'} onClick={()=>setQuiet(!quiet)}/>}{i?.stream&&kind==='screen'&&<IconButton icon="gear" label="Picture options" onClick={()=>set({modal:Picture})}/>}{(i?.stream||mine)&&<IconButton icon="full" label="Full screen" onClick={()=>document.fullscreenElement?document.exitFullscreen():box.current.requestFullscreen?.()}/>}{!mine&&i&&<IconButton icon="close" label="Stop watching" onClick={()=>unwatch(m.peer,kind)}/>}</span></figcaption></figure>
+   <span class="end">{i?.stream&&i.sound&&<IconButton icon="voice" off={quiet} label={quiet?'Unmute stream':'Mute stream'} onClick={()=>setQuiet(!quiet)}/>}{i?.stream&&kind==='screen'&&<IconButton icon="gear" label="Picture options" onClick={()=>set({modal:Picture})}/>}{i?.stream&&canPop()&&<IconButton icon="pop" aria-pressed={out} label={out?'Close pop-out':'Pop out'} onClick={()=>set({popped:out?null:{key,quiet}})}/>}{(i?.stream||mine)&&<IconButton icon="full" label="Full screen" onClick={()=>document.fullscreenElement?document.exitFullscreen():box.current.requestFullscreen?.()}/>}{!mine&&i&&<IconButton icon="close" label="Stop watching" onClick={()=>unwatch(m.peer,kind)}/>}</span></figcaption></figure>
 }
 function Person({m}){
  useStore()

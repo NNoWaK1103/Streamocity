@@ -89,7 +89,7 @@ const events={
    if(m.author===state.me)box.pending=box.pending.filter(p=>p.nonce!==nonce)
    if(box.live&&!box.list.some(x=>x.id===m.id))box.list=[...box.list,m]
   }
-  if(m.author===state.me)c.read=Math.max(c.read,m.id)
+  if(m.author===state.me){c.read=Math.max(c.read,m.id);if(state.held===c.id)state.held=0}
   else if(mentions.includes(state.me))c.mentions++
   for(const f of hooks.message)f(m,c,mentions.includes(state.me))
  },
@@ -110,6 +110,12 @@ const events={
  notify(d){state.notify=d},
  thread(d){patch(d,m=>({...m,thread:d.thread}))},
  user(u){state.users.set(u.id,u)},
+ // Marked as unread here or on another device. Looking at the channel must not undo that.
+ unread({channel,message,mentions}){
+  const c=state.channels.get(channel);if(!c)return
+  c.read=message;c.mentions=mentions;lastRead='';if(state.channel===channel)state.held=channel
+  const box=state.messages.get(channel);if(box)box.divider=message
+ },
  read({channel,message}){const c=state.channels.get(channel);if(c){c.read=Math.max(c.read,message);if(c.read>=c.last)c.mentions=0}}
 }
 export function patch(d,fn){const box=state.messages.get(d.channel);if(box)box.list=box.list.map(m=>m.id===d.id?fn(m):m)}
@@ -124,7 +130,8 @@ export function openServer(id){
 }
 export function open(id){
  const c=state.channels.get(id);if(!c)return
- Object.assign(state,{channel:id,server:c.server??0,reply:null,editing:0,drawer:''})
+ Object.assign(state,{channel:id,server:c.server??0,reply:null,editing:0,drawer:'',held:0})
+ const kept=state.messages.get(id);if(kept&&c.last>c.read)kept.divider=c.read
  pref.set('channel',id);pref.set('last',{...pref.get('last',{}),[c.server??0]:id})
  history.replaceState(null,'','/#/c/'+id)
  if(!state.messages.has(id)||!state.messages.get(id).live)load(id)
@@ -163,7 +170,7 @@ export async function newer(id){
 }
 let lastRead=''
 export function markRead(id){
- const c=state.channels.get(id);if(!c||c.read>=c.last)return
+ const c=state.channels.get(id);if(!c||c.read>=c.last||state.held===id)return
  const key=id+':'+c.last;if(key===lastRead)return
  lastRead=key;c.read=c.last;c.mentions=0;changed()
  call('PUT',`/channels/${id}/read`,{message:c.last}).catch(()=>{lastRead=''})

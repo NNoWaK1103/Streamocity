@@ -23,12 +23,12 @@ test('friends, direct messages, roles and channel permissions in the interface',
   // Create a role, give it to Ann and check it reaches her.
   await a.getByRole('button',{name:'Home',exact:true}).click();await a.getByRole('button',{name:'Server settings'}).click();await a.getByRole('tab',{name:'Roles'}).click()
   await a.getByLabel('New role').fill('Moderator');await a.getByRole('button',{name:'Create role'}).click()
-  await a.getByLabel('Delete and pin messages').check();await a.getByLabel('No name color').uncheck();await shot(a,'role');await a.getByRole('button',{name:'Save'}).click();await a.getByText('Saved',{exact:true}).waitFor()
+  await a.getByLabel('Delete and pin messages').check();await a.getByLabel('No name color').uncheck();await shot(a,'role');await a.getByRole('button',{name:'Save',exact:true}).click();await a.getByText('Saved',{exact:true}).waitFor()
   await a.getByRole('button',{name:'Close',exact:true}).click()
   await a.getByRole('complementary',{name:'Members'}).getByRole('button',{name:/ann/}).click();await a.getByLabel('Moderator').check();await shot(a,'profile');await a.getByRole('button',{name:'Close',exact:true}).click()
   await box.fill('Delete me');await box.press('Enter')
   await b.getByRole('button',{name:'Home',exact:true}).click()
-  const line=b.locator('.message',{hasText:'Delete me'});await line.hover();await line.getByRole('button',{name:'Delete',exact:true}).click();await b.getByRole('dialog').getByRole('button',{name:'Delete',exact:true}).click()
+  const line=b.locator('.message',{hasText:'Delete me'});await line.hover();await line.getByRole('button',{name:'More',exact:true}).click();await line.getByRole('button',{name:'Delete',exact:true}).click();await b.getByRole('dialog').getByRole('button',{name:'Delete',exact:true}).click()
   await a.locator('.message',{hasText:'Delete me'}).waitFor({state:'detached'})
   // Make the channel read-only for everyone.
   await a.locator('.row',{hasText:'general'}).hover();await a.getByRole('button',{name:'Settings for general'}).click();await a.getByRole('tab',{name:'Permissions'}).click()
