@@ -4,9 +4,9 @@ const YEAR=366*86400000,KEEP=6*3600000
 // Planned events, such as a movie night. People who said they are going are told when one starts.
 export function events(ctx){
  const {db,route,limits,perms}=ctx
- const list=server=>perms.memo('events'+server,()=>db.all('select id,name,details,place,starts,created_by "by",(select json_group_array(user_id) from going where event_id=events.id) going from events where server_id=? and starts>? order by starts,id',server,Date.now()-KEEP).map(e=>({...e,going:JSON.parse(e.going)})))
+ const list=server=>perms.memo('events'+server,()=>db.all('select id,name,details,place,starts,created_by "by",(select json_group_array(user_id) from going where event_id=events.id) going from events where server_id=? order by starts,id',server).map(e=>({...e,going:JSON.parse(e.going)})))
  const seen=(user,e)=>!e.place||!!(perms.channel(user,e.place)&P.VIEW)
- ctx.extend.push((user,out)=>{for(const s of out.servers)s.events=list(s.id).filter(e=>seen(user,e));return {}})
+ ctx.extend.push((user,out)=>{for(const s of out.servers)s.events=list(s.id).filter(e=>e.starts>Date.now()-KEEP&&seen(user,e));return {}})
  let timer
  const wake=()=>{
   clearTimeout(timer);if(ctx.closed)return

@@ -15,6 +15,7 @@ import {files as attachments} from './files.js'
 import {search} from './search.js'
 import {push} from './push.js'
 import {notify} from './notify.js'
+import {account} from './account.js'
 import {events} from './events.js'
 import {polls} from './polls.js'
 import {threads} from './threads.js'
@@ -36,6 +37,7 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
  threads(ctx)
  polls(ctx)
  events(ctx)
+ account(ctx)
  notify(ctx)
  const pushes=push(ctx,{log,...pushOptions})
  const files=new Map()

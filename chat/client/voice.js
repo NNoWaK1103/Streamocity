@@ -192,6 +192,8 @@ async function onStream(from,d){
  }
  // Accept a stream only if this person asked for it.
  const i=voice.ins.get(key(relayed?d.origin:from,d.kind));if(i?.sid!==d.sid||i.from!==from)return
+ // Only a helper may send someone back to the source. From the source itself it could loop.
+ if(d.gone&&!relayed)return
  if(d.gone)return watch(i.peer,i.kind,d.only===true,true)
  if(d.via){
   if(relayed)return

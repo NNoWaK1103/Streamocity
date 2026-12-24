@@ -2357,7 +2357,7 @@ var require_websocket = __commonJS({
     var net = require("net");
     var querystring = require("querystring");
     var tls = require("tls");
-    var { randomBytes: randomBytes7, createHash: createHash3 } = require("crypto");
+    var { randomBytes: randomBytes8, createHash: createHash4 } = require("crypto");
     var { Duplex, Readable } = require("stream");
     var { URL: URL2 } = require("url");
     var PerMessageDeflate2 = require_permessage_deflate();
@@ -2911,7 +2911,7 @@ var require_websocket = __commonJS({
         }
       }
       const defaultPort = isSecure ? 443 : 80;
-      const key = randomBytes7(16).toString("base64");
+      const key = randomBytes8(16).toString("base64");
       const request = isSecure ? https.request : http2.request;
       const protocolSet = /* @__PURE__ */ new Set();
       let perMessageDeflate;
@@ -3064,8 +3064,8 @@ var require_websocket = __commonJS({
           abortHandshake(websocket, socket, "Invalid Upgrade header");
           return;
         }
-        const digest2 = createHash3("sha1").update(key + GUID).digest("base64");
-        if (res.headers["sec-websocket-accept"] !== digest2) {
+        const digest3 = createHash4("sha1").update(key + GUID).digest("base64");
+        if (res.headers["sec-websocket-accept"] !== digest3) {
           abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
           return;
         }
@@ -3449,7 +3449,7 @@ var require_websocket_server = __commonJS({
     var EventEmitter = require("events");
     var http2 = require("http");
     var { Duplex } = require("stream");
-    var { createHash: createHash3 } = require("crypto");
+    var { createHash: createHash4 } = require("crypto");
     var extension2 = require_extension();
     var PerMessageDeflate2 = require_permessage_deflate();
     var subprotocol2 = require_subprotocol();
@@ -3763,12 +3763,12 @@ var require_websocket_server = __commonJS({
           );
         }
         if (this._state > RUNNING) return abortHandshake(socket, 503);
-        const digest2 = createHash3("sha1").update(key + GUID).digest("base64");
+        const digest3 = createHash4("sha1").update(key + GUID).digest("base64");
         const headers = [
           "HTTP/1.1 101 Switching Protocols",
           "Upgrade: websocket",
           "Connection: Upgrade",
-          `Sec-WebSocket-Accept: ${digest2}`
+          `Sec-WebSocket-Accept: ${digest3}`
         ];
         const ws = new this.options.WebSocket(null, void 0, this.options);
         if (protocols.size) {
@@ -3852,14 +3852,14 @@ var require_websocket_server = __commonJS({
 
 // chat/server/main.js
 var import_node_fs4 = require("node:fs");
-var import_node_crypto7 = require("node:crypto");
+var import_node_crypto8 = require("node:crypto");
 var import_node_path4 = require("node:path");
 
 // chat/server/app.js
 var import_node_http = __toESM(require("node:http"), 1);
 var import_node_zlib = require("node:zlib");
 var import_node_fs2 = require("node:fs");
-var import_node_crypto6 = require("node:crypto");
+var import_node_crypto7 = require("node:crypto");
 var import_node_path2 = require("node:path");
 var import_node_os = require("node:os");
 
@@ -3921,6 +3921,9 @@ create table votes(message_id integer not null references polls on delete cascad
 create table events(id integer primary key,server_id integer not null references servers on delete cascade,created_by integer not null references users,name text not null,details text not null,place integer references channels on delete set null,starts integer not null,told integer not null default 0);create index events_server on events(server_id,starts);create index events_told on events(told,starts);
 create table going(event_id integer not null references events on delete cascade,user_id integer not null references users on delete cascade,primary key(event_id,user_id)) without rowid;create index going_user on going(user_id);
 create table forwards(message_id integer primary key references messages on delete cascade,author_id integer not null references users);
+`, `
+create table totp(user_id integer primary key references users on delete cascade,secret text not null,active integer not null,last integer not null);
+create table recovery(user_id integer not null references users on delete cascade,hash text not null,primary key(user_id,hash)) without rowid;
 `];
 function open(path) {
   const db = new import_node_sqlite.DatabaseSync(path);
@@ -4430,6 +4433,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
     limits.take("login:" + ip, 20, 300);
     if (typeof body.username === "string") limits.take("login-name:" + body.username.trim().toLowerCase().slice(0, 40), 10, 300);
     const id = await auth2.check(body.username, body.password);
+    if (!ctx.secondStep(id, body.code)) return { body: { code: true } };
     return { token: auth2.issue(id, agent), body: { user: getUser(id) } };
   }, true);
   route("POST", "/logout", ({ user, session }) => {
@@ -5238,15 +5242,122 @@ function notify(ctx) {
   });
 }
 
+// chat/server/account.js
+var import_node_crypto6 = require("node:crypto");
+var ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+var STEP = 3e4;
+function base32(bytes) {
+  let bits = 0, value = 0, out = "";
+  for (const b of bytes) {
+    value = value << 8 | b;
+    bits += 8;
+    while (bits >= 5) {
+      out += ALPHABET[value >>> bits - 5 & 31];
+      bits -= 5;
+    }
+    value &= 255;
+  }
+  return bits ? out + ALPHABET[value << 5 - bits & 31] : out;
+}
+function totp(secret, step) {
+  const at = Buffer.alloc(8);
+  at.writeBigUInt64BE(BigInt(step));
+  const h = (0, import_node_crypto6.createHmac)("sha1", secret).update(at).digest(), i = h[19] & 15;
+  return String((h.readUInt32BE(i) & 2147483647) % 1e6).padStart(6, "0");
+}
+var digest2 = (c) => (0, import_node_crypto6.createHash)("sha256").update(c).digest("base64url");
+var same = (a, b) => (0, import_node_crypto6.timingSafeEqual)(Buffer.from(a), Buffer.from(b));
+function account(ctx) {
+  const { db, route, limits, auth: auth2 } = ctx;
+  const active = (user) => db.get("select * from totp where user_id=? and active=1", user);
+  function matches(row, code) {
+    const now = Math.floor(Date.now() / STEP);
+    for (const step of [now - 1, now, now + 1]) if (step > row.last && same(totp(Buffer.from(row.secret, "base64url"), step), code)) {
+      db.run("update totp set last=? where user_id=?", step, row.user_id);
+      return true;
+    }
+    return false;
+  }
+  function accept(user, value) {
+    const code = typeof value === "string" ? value.replace(/[\s-]/g, "").toLowerCase() : "";
+    if (/^\d{6}$/.test(code)) return matches(active(user), code);
+    return code.length === 16 && !!db.run("delete from recovery where user_id=? and hash=?", user, digest2(code)).changes;
+  }
+  ctx.secondStep = (user, code) => {
+    if (!active(user)) return true;
+    if (code === void 0 || code === "") return false;
+    limits.take("code:" + user, 10, 300);
+    need(accept(user, code), 401, "That code is not right, or was already used");
+    return true;
+  };
+  const fresh = (user) => {
+    db.run("delete from recovery where user_id=?", user);
+    const codes = Array.from({ length: 8 }, () => (0, import_node_crypto6.randomBytes)(8).toString("hex"));
+    for (const c of codes) db.run("insert into recovery values(?,?)", user, digest2(c));
+    return codes.map((c) => c.match(/.{4}/g).join("-"));
+  };
+  ctx.extend.push((user) => ({ twoStep: !!active(user) }));
+  route("POST", "/me/totp", async ({ user, body }) => {
+    limits.take("password:" + user, 5, 300);
+    await auth2.confirm(user, body.password);
+    need(!active(user), 400, "Two-step sign-in is already on");
+    const secret = (0, import_node_crypto6.randomBytes)(20);
+    db.run("insert into totp values(?,?,0,0) on conflict do update set secret=excluded.secret,last=0 where active=0", user, secret.toString("base64url"));
+    const key = base32(secret);
+    return { body: { key, uri: `otpauth://totp/OpenStream%20Chat:${encodeURIComponent(ctx.getUser(user).username)}?secret=${key}&issuer=OpenStream%20Chat` } };
+  });
+  route("POST", "/me/totp/confirm", ({ user, body }) => {
+    limits.take("code:" + user, 10, 300);
+    const row = db.get("select * from totp where user_id=? and active=0", user);
+    need(row, 400, "Start again");
+    need(/^\d{6}$/.test(String(body.code ?? "").replace(/\s/g, "")) && matches(row, String(body.code).replace(/\s/g, "")), 400, "That code is not right. Check that your phone sets its time automatically.");
+    const codes = db.tx(() => {
+      db.run("update totp set active=1 where user_id=?", user);
+      return fresh(user);
+    });
+    ctx.gateway.resync([user]);
+    return { body: { codes } };
+  });
+  route("POST", "/me/totp/off", async ({ user, body }) => {
+    limits.take("password:" + user, 5, 300);
+    await auth2.confirm(user, body.password);
+    need(ctx.secondStep(user, body.code), 400, "Enter a code from your app, or a recovery code");
+    db.tx(() => {
+      db.run("delete from totp where user_id=?", user);
+      db.run("delete from recovery where user_id=?", user);
+    });
+    ctx.gateway.resync([user]);
+    return { body: {} };
+  });
+  const name = (hash) => digest2("device:" + hash).slice(0, 16);
+  route("GET", "/me/devices", ({ user, session }) => {
+    const live = new Set(ctx.gateway.connections(user).map((c) => c.session));
+    return { body: { devices: db.all("select hash,created,seen,agent from sessions where user_id=? order by seen desc", user).map((s) => ({ id: name(s.hash), created: s.created, seen: s.seen, agent: s.agent, current: s.hash === session, online: live.has(s.hash) })) } };
+  });
+  const end = (user, list) => {
+    for (const { hash } of list) {
+      db.run("delete from sessions where hash=?", hash);
+      ctx.gateway.drop(user, hash);
+    }
+    return { body: { signedOut: list.length } };
+  };
+  route("DELETE", "/me/devices/:device", ({ user, p }) => {
+    const s = db.all("select hash from sessions where user_id=?", user).filter((s2) => name(s2.hash) === p.device);
+    need(s.length, 404, "That device is already signed out");
+    return end(user, s);
+  });
+  route("DELETE", "/me/devices", ({ user, session }) => end(user, db.all("select hash from sessions where user_id=? and hash<>?", user, session)));
+}
+
 // chat/server/events.js
 var YEAR = 366 * 864e5;
 var KEEP = 6 * 36e5;
 function events(ctx) {
   const { db, route, limits, perms } = ctx;
-  const list = (server) => perms.memo("events" + server, () => db.all('select id,name,details,place,starts,created_by "by",(select json_group_array(user_id) from going where event_id=events.id) going from events where server_id=? and starts>? order by starts,id', server, Date.now() - KEEP).map((e) => ({ ...e, going: JSON.parse(e.going) })));
+  const list = (server) => perms.memo("events" + server, () => db.all('select id,name,details,place,starts,created_by "by",(select json_group_array(user_id) from going where event_id=events.id) going from events where server_id=? order by starts,id', server).map((e) => ({ ...e, going: JSON.parse(e.going) })));
   const seen = (user, e) => !e.place || !!(perms.channel(user, e.place) & P.VIEW);
   ctx.extend.push((user, out) => {
-    for (const s of out.servers) s.events = list(s.id).filter((e) => seen(user, e));
+    for (const s of out.servers) s.events = list(s.id).filter((e) => e.starts > Date.now() - KEEP && seen(user, e));
     return {};
   });
   let timer;
@@ -5733,7 +5844,7 @@ function social(ctx) {
     need(!db.get("select 1 from servers where owner_id=?", user), 400, "Delete the servers you own first");
     const near = ctx.gateway.peersOf(user), old = db.all("select id from files where user_id=? and (kind='avatar' or kind='attachment' and message_id is null)", user);
     db.tx(() => {
-      for (const t of ["sessions", "members", "recipients", "reads", "mentions", "reactions", "notify", "votes", "going"]) db.run(`delete from ${t} where user_id=?`, user);
+      for (const t of ["sessions", "members", "recipients", "reads", "mentions", "reactions", "notify", "votes", "going", "totp", "recovery"]) db.run(`delete from ${t} where user_id=?`, user);
       db.run("delete from relations where user_id=?1 or other_id=?1", user);
       db.run("delete from invites where creator_id=?", user);
       for (const f of old) db.run("delete from files where id=?", f.id);
@@ -5767,13 +5878,14 @@ function createApp({ database = ":memory:", origin, open: openSignup = false, tr
   threads(ctx);
   polls(ctx);
   events(ctx);
+  account(ctx);
   notify(ctx);
   const pushes = push(ctx, { log, ...pushOptions });
   const files2 = /* @__PURE__ */ new Map();
   if (publicDir && (0, import_node_fs2.existsSync)(publicDir)) {
     for (const f of (0, import_node_fs2.readdirSync)(publicDir)) if (types[(0, import_node_path2.extname)(f)]) {
       const body = (0, import_node_fs2.readFileSync)((0, import_node_path2.join)(publicDir, f)), type = types[(0, import_node_path2.extname)(f)];
-      files2.set("/" + f, [type, body, /^(text|application|image.svg)/.test(type) ? (0, import_node_zlib.brotliCompressSync)(body, { params: { [import_node_zlib.constants.BROTLI_PARAM_QUALITY]: 9 } }) : void 0, '"' + (0, import_node_crypto6.createHash)("sha256").update(body).digest("base64url").slice(0, 24) + '"']);
+      files2.set("/" + f, [type, body, /^(text|application|image.svg)/.test(type) ? (0, import_node_zlib.brotliCompressSync)(body, { params: { [import_node_zlib.constants.BROTLI_PARAM_QUALITY]: 9 } }) : void 0, '"' + (0, import_node_crypto7.createHash)("sha256").update(body).digest("base64url").slice(0, 24) + '"']);
     }
   }
   const goodHost = (req) => {
@@ -6001,13 +6113,13 @@ async function resetPassword(name) {
   const db = open(path), user = db.get("select id from users where username=?", name);
   try {
     if (!user) throw Error("Nobody uses that username");
-    const password = (0, import_node_crypto7.randomBytes)(12).toString("base64url"), hash = await hashPassword(password);
+    const password = (0, import_node_crypto8.randomBytes)(12).toString("base64url"), hash = await hashPassword(password);
     db.tx(() => {
       db.run("update users set password=? where id=?", hash, user.id);
-      db.run("delete from sessions where user_id=?", user.id);
+      for (const t of ["sessions", "totp", "recovery"]) db.run(`delete from ${t} where user_id=?`, user.id);
     });
     console.log(`Temporary password for ${name}: ${password}
-Ask them to sign in and change it. Restart the server to disconnect devices that are still online.`);
+Two-step sign-in is off for them. Ask them to sign in and change it. Restart the server to disconnect devices that are still online.`);
   } finally {
     db.close();
   }
