@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {start} from './helpers.js'
+import {scrambled,start} from './helpers.js'
 import {P,DEFAULT} from '../server/perms.js'
 const run=(name,fn)=>test(name,async()=>{const s=await start();try{await fn(s);assert.deepEqual(s.errors,[])}finally{await s.stop()}})
 const ok=(r,status=200)=>{assert.ok(r.status===status||status===200&&r.status===201,JSON.stringify(r));return r.body}
@@ -12,16 +12,16 @@ run('friend requests, acceptance and blocking',async s=>{
  ok(await b.call('PUT','/friends/'+a.id,{}));assert.equal(kind(a,b),'friend')
  const dm=ok(await a.call('POST','/dms',{users:[b.id]})).id
  ok(await b.call('PUT','/blocks/'+a.id,{}));assert.equal(kind(a,b),undefined);assert.equal(kind(b,a),'block')
- assert.equal((await a.call('POST',`/channels/${dm}/messages`,{content:'hi'})).status,403)
+ assert.equal((await a.call('POST',`/channels/${dm}/messages`,{sealed:scrambled()})).status,403)
  assert.equal(ok(await a.call('POST','/friends',{username:'bob'})).state,'out');assert.equal(kind(a,b),undefined)
  assert.equal((await a.call('POST',`/channels/${dm}/typing`,{})).status,403)
- ok(await b.call('DELETE','/blocks/'+a.id));ok(await a.call('POST',`/channels/${dm}/messages`,{content:'hi'}))
+ ok(await b.call('DELETE','/blocks/'+a.id));ok(await a.call('POST',`/channels/${dm}/messages`,{sealed:scrambled()}))
 })
 run('direct messages are private and reused',async s=>{
  const w=await s.world(),a=await s.user('ann',w.code),b=await s.user('bob',w.code)
  const dm=ok(await a.call('POST','/dms',{users:[b.id]})).id
  assert.equal(ok(await b.call('POST','/dms',{users:[a.id]})).id,dm)
- const m=ok(await a.call('POST',`/channels/${dm}/messages`,{content:'secret'})).message
+ const m=ok(await a.call('POST',`/channels/${dm}/messages`,{sealed:scrambled()})).message
  for(const [method,path,body] of [['GET',`/channels/${dm}/messages`],['DELETE','/messages/'+m.id],['PATCH','/channels/'+dm,{name:'x'}]])assert.equal((await w.owner.call(method,path,body)).status,404)
  assert.ok(!JSON.stringify(s.app.ctx.snapshot(w.owner.id)).includes(String(dm)))
  assert.equal(s.app.ctx.snapshot(b.id).channels.find(c=>c.id===dm).mentions,1)

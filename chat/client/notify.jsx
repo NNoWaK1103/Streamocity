@@ -22,7 +22,7 @@ hooks.message.push((m,c,mentioned)=>{
  if(m.author===state.me||state.relations?.get(m.author)==='block'||state.status==='dnd')return
  const level=levelOf(c),s=settings();if(level==='none'||level==='mentions'&&!mentioned||document.hasFocus()&&state.channel===c.id)return
  if(s.sound)chime()
- show(c.server?`${nameOf(m.author)} in #${c.name}`:nameOf(m.author),(m.content||'Sent a file').replace(/\|\|[^]*?\|\|/g,'[spoiler]').slice(0,180),c.id)
+ show(c.server?`${nameOf(m.author)} in #${c.name}`:nameOf(m.author),(m.content||(m.lock||m.bad?'New message':'Sent a file')).replace(/\|\|[^]*?\|\|/g,'[spoiler]').slice(0,180),c.id)
 })
 hooks.ring=[(c,user)=>{if(state.status==='dnd'||muted(c)||state.relations?.get(user)==='block')return;if(settings().sound)chime([523,659,784,659,784]);show(nameOf(user),'Incoming call',c.id)}]
 export const alertUser=(title,body,channel)=>{if(state.status==='dnd')return;if(settings().sound)chime([523,659,784]);show(title,body,channel)}

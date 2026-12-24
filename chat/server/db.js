@@ -63,6 +63,14 @@ create table recovery(user_id integer not null references users on delete cascad
 create table webhooks(user_id integer primary key references users,channel_id integer not null references channels on delete cascade,created_by integer not null references users,hash text not null,used integer not null);create index webhooks_channel on webhooks(channel_id);
 `,`
 create table sounds(id integer primary key,server_id integer not null references servers on delete cascade,name text not null,file_id text not null);create index sounds_server on sounds(server_id);
+`,`
+create table keys(user_id integer not null references users on delete cascade,fingerprint text not null,public text not null,vault text not null,current integer not null,created integer not null,primary key(user_id,fingerprint)) without rowid;
+alter table messages add column sealed integer not null default 0;
+drop trigger messages_fts_add;drop trigger messages_fts_remove;drop trigger messages_fts_edit;
+create trigger messages_fts_add after insert on messages when new.sealed=0 begin insert into messages_fts(rowid,content) values(new.id,new.content);end;
+create trigger messages_fts_remove after delete on messages when old.sealed=0 begin insert into messages_fts(messages_fts,rowid,content) values('delete',old.id,old.content);end;
+create trigger messages_fts_forget after update of content on messages when old.sealed=0 begin insert into messages_fts(messages_fts,rowid,content) values('delete',old.id,old.content);end;
+create trigger messages_fts_edit after update of content on messages when new.sealed=0 begin insert into messages_fts(rowid,content) values(new.id,new.content);end;
 `]
 export function open(path){
  const db=new DatabaseSync(path)
