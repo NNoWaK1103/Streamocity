@@ -21,10 +21,11 @@ export const voice={channel:0,self:'',phase:'',members:new Map(),muted:pref.get(
 state.voice=voice
 const mesh=new Map(),outs=new Map(),wanted=new Set()
 let ice=[],loop,meter,ticks=0
-const signal=(to,data)=>send('voice:signal',{to,data})
+export const network=()=>ice
+export const signal=(to,data)=>send('voice:signal',{to,data})
 const flags=()=>({muted:voice.muted||voice.deaf,deaf:voice.deaf,screen:!!voice.screen,camera:!!voice.camera})
 const here=()=>voice.members.get(voice.channel)??[]
-const member=peer=>here().find(m=>m.peer===peer)
+export const member=peer=>here().find(m=>m.peer===peer)
 const direct=kind=>[...outs].filter(([k])=>k.endsWith(':'+kind)).map(e=>e[1])
 export const viewers=kind=>new Set(direct(kind).flatMap(o=>[o.peer,...o.kids])).size
 export const passing=i=>[...outs.values()].filter(o=>o.from===i).length
@@ -334,6 +335,7 @@ hooks.event['voice:ready']=d=>{
 hooks.event['voice:left']=d=>{if(d.reason)toast(d.reason);leave(true)}
 hooks.event['voice:signal']=({from,data})=>{
  if(voice.phase!=='live')return
+ if(data.kind==='file')return void hooks.film?.(from,data)?.catch?.(()=>{})
  ;(data.kind==='voice'?onVoice(from,data):onStream(from,data)).catch(()=>{const k=key(from,data.kind),i=voice.ins.get(k);if(i&&i.sid===data.sid){i.failed=true;changed()}})
 }
 hooks.event.voice=d=>{

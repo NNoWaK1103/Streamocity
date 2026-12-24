@@ -170,6 +170,19 @@ See codec-results.jsonl for individual samples. Treat these as functional compar
 
 A separate automated run simulated both browsers reporting VP9 as the only power-efficient format and verified actual VP9 media negotiation. Unit cases cover incompatible power reports, unavailable estimates, timeout fallback and preservation of alternate formats. Browser-reported power efficiency was simulated only in the dedicated policy test. Physical GPU offload and energy use remain unmeasured.
 
+## Buffered film encoding, not built
+
+Encoding a film a few seconds ahead was tried in Chromium 161 as a way to look better at the same upload. It did not. Film-like scene, 720p24 with a 600 kbps target, one run each, scored with SSIM:
+
+| Encoder | Actual kbps | Score |
+|---|---:|---:|
+| Live connection, AV1 | 598 | 0.886 |
+| MediaRecorder, AV1 | 729 | 0.893 |
+| WebCodecs, AV1, quality mode | 733 | 0.887 |
+| WebCodecs, VP9, quality mode | 738 | 0.883 |
+
+All three used more data than asked for. Slower presets outside the browser were not tried here. Watch Together sends the original file instead.
+
 ## Crisp filter
 
 Crisp enlarges with a bicubic curve held within the four nearest pixels, then applies contrast-aware sharpening at the output size. node scale.test.js, peak signal-to-noise ratio in dB and the largest overshoot in brightness levels:
