@@ -1,7 +1,10 @@
 import {state,set,changed,toast,hooks,pref} from './store.js'
-export async function call(method,path,body){
+// Ends requests that are stuck on a connection found to be dead.
+let line=new AbortController()
+const until=ms=>{const t=AbortSignal.timeout?.(ms);return t&&AbortSignal.any?AbortSignal.any([t,line.signal]):t}
+export async function call(method,path,body,limit=30000){
  let r
- try{r=await fetch('/api'+path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body&&JSON.stringify(body)})}
+ try{r=await fetch('/api'+path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body&&JSON.stringify(body),signal:until(limit)})}
  catch{throw Object.assign(Error('Cannot reach the server'),{offline:true})}
  const data=await r.json().catch(()=>({}))
  if(!r.ok){
@@ -12,7 +15,7 @@ export async function call(method,path,body){
 }
 // For buttons: show the problem and report whether it worked.
 export const attempt=async(...a)=>{try{return await call(...a)}catch(e){toast(e.message);return null}}
-let socket,retry=0,timer,lastBeat=0
+let socket,retry=0,timer,lastBeat=0,every=0
 function signedOut(){
  clearTimeout(timer);const s=socket;socket=null;s?.close()
  for(const f of hooks.sync)f(null)
@@ -22,17 +25,27 @@ export const send=(type,data)=>{if(socket?.readyState===1)socket.send(JSON.strin
 export function connect(){
  clearTimeout(timer)
  const s=socket=new WebSocket(location.origin.replace(/^http/,'ws')+'/gateway')
- s.onmessage=e=>{if(s===socket){const m=JSON.parse(e.data);receive(m.type,m.data)}}
- s.onclose=async e=>{
-  if(s!==socket)return
-  set({connected:false});hooks.event.offline?.()
+ s.onmessage=e=>{if(s===socket&&!s.ended){lastBeat=Date.now();const m=JSON.parse(e.data);receive(m.type,m.data)}}
+ const later=()=>{timer=setTimeout(async()=>{
+  try{await call('GET','/me',undefined,10000)}catch(x){if(x.status===401||s!==socket)return;if(x.offline||x.status>=500)return later()}
+  if(s===socket)connect()
+ },Math.min(15000,500*2**retry++)*(.7+Math.random()*.6))}
+ s.onclose=e=>{
+  if(s!==socket||s.ended)return
+  s.ended=true;set({connected:false});hooks.event.offline?.()
   if(e.code===4001)return signedOut()
-  timer=setTimeout(async()=>{
-   try{await call('GET','/me')}catch(x){if(x.status===401)return;if(x.offline||x.status>=500)return s.onclose({})}
-   if(s===socket)connect()
-  },Math.min(15000,500*2**retry++)*(.7+Math.random()*.6))
+  later()
+ }
+ // The browser's spare connections died too, and it would try them one by one. Using them all at once clears them out.
+ s.lost=async()=>{
+  s.ended=true;set({connected:false});hooks.event.offline?.();s.close();line.abort();line=new AbortController()
+  await Promise.allSettled(Array.from({length:6},()=>call('GET','/me',undefined,4000)))
+  if(s===socket)connect()
  }
 }
+// After a switch of networks or a sleep, a dead connection can look open for many minutes.
+const watch=()=>{if(state.connected&&every&&Date.now()-lastBeat>every*2.5)socket.lost()}
+setInterval(watch,1000);document.addEventListener('visibilitychange',watch)
 addEventListener('online',()=>{if(state.phase==='app'&&!state.connected){retry=0;connect()}})
 export async function boot(){
  try{await call('GET','/me');connect()}
@@ -51,7 +64,8 @@ function snapshot(d,fresh){
  for(const u of d.users)state.users.set(u.id,u)
  state.channels=new Map(d.channels.map(c=>[c.id,c]))
  for(const f of hooks.sync)f(d)
- if(fresh)state.messages=new Map()
+ // Messages still waiting to be sent survive a reconnect. Everything else is loaded again.
+ if(fresh)state.messages=new Map([...state.messages].filter(([id,b])=>b.pending.length&&state.channels.has(id)).map(([id,b])=>[id,{list:[],pending:b.pending,more:true,live:false,loading:false,divider:b.divider}]))
  else for(const id of state.messages.keys())if(!state.channels.has(id))state.messages.delete(id)
  state.phase='app'
  // Updates must leave someone on the friends page where they are.
@@ -63,7 +77,8 @@ function snapshot(d,fresh){
  }else if(fresh)load(state.channel)
 }
 const events={
- ready(d){retry=0;state.connected=true;snapshot(d,true);hooks.reconnect?.()},
+ ready(d){retry=0;state.connected=true;snapshot(d,true);hooks.reconnect?.();resend()},
+ beat(d){every=d},
  sync(d){snapshot(d,false)},
  message({message:m,user,mentions,nonce}){
   state.users.set(user.id,user)
@@ -160,8 +175,21 @@ export async function post(id,content,extra={},again){
  if(!again)box.pending=[...box.pending,p]
  changed()
  if(!box.live)load(id)
- try{await call('POST',`/channels/${id}/messages`,{content:p.content,nonce:p.nonce,...p.extra})}
- catch(e){p.error=e.message;changed()}
+ p.offline=false
+ try{
+  const d=await call('POST',`/channels/${id}/messages`,{content:p.content,nonce:p.nonce,...p.extra})
+  // The first try may have arrived after all, and its event is long gone.
+  const now=state.messages.get(id)
+  if(again&&now?.pending.includes(p)){now.pending=now.pending.filter(x=>x!==p);if(now.live&&!now.list.some(m=>m.id===d.message.id))now.list=[...now.list,d.message].sort((a,b)=>a.id-b.id);changed()}
+ }catch(e){p.offline=!!e.offline;p.error=e.offline?'Waiting for a connection':e.message;changed();if(e.offline&&state.connected)setTimeout(resend,3000)}
+}
+// The server recognises a repeated message for ten minutes. Older ones wait for the person to decide.
+let sending=false
+async function resend(){
+ if(sending)return
+ sending=true
+ for(const [id,box] of [...state.messages])for(const p of box.pending)if(p.offline&&state.connected){if(Date.now()-p.time<540000)await post(id,'',{},p);else{p.error='Not sent';p.offline=false;changed()}}
+ sending=false
 }
 export function discard(id,p){const box=state.messages.get(id);if(box)box.pending=box.pending.filter(x=>x!==p);changed()}
 let typed=0

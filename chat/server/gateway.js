@@ -1,6 +1,6 @@
 import {WebSocketServer} from 'ws'
 import {P} from './perms.js'
-export function gateway({db,perms,snapshot,onMessage,onOffline,beforeSync}){
+export function gateway({db,perms,snapshot,onMessage,onOffline,beforeSync,every=25000}){
  const wss=new WebSocketServer({noServer:true,maxPayload:128*1024,perMessageDeflate:{threshold:2048,serverNoContextTakeover:true,clientNoContextTakeover:true,concurrencyLimit:4}}),users=new Map()
  let closed=false
  const online=user=>users.has(user),unseen=new Set(),visible=user=>users.has(user)&&!unseen.has(user)
@@ -52,13 +52,14 @@ export function gateway({db,perms,snapshot,onMessage,onOffline,beforeSync}){
      onOffline?.(c)
      if(set&&!set.size){users.delete(c.user);if(!unseen.delete(c.user))toUsers(peersOf(c.user),'presence',{user:c.user,online:false})}
     })
-    push(c,raw('ready',snapshot(c.user)))
+    push(c,raw('ready',snapshot(c.user)));push(c,raw('beat',every))
     if(first&&visible(c.user))toUsers(peersOf(c.user).filter(u=>u!==c.user),'presence',{user:c.user,online:true})
    })
   },
   close(){closed=true;clearInterval(beat);clearInterval(topUp);for(const c of wss.clients)c.terminate();wss.close()}
  }
- const beat=setInterval(()=>{for(const c of wss.clients){if(!c.alive)c.terminate();else{c.alive=false;c.ping()}}},25000)
+ // Pages cannot see pings, so they also get a small message. When those stop, the page knows its connection died.
+ const beat=setInterval(()=>{for(const c of wss.clients){if(!c.alive)c.terminate();else{c.alive=false;c.ping();push(c,raw('beat',every))}}},every)
  const topUp=setInterval(()=>{for(const c of wss.clients)c.budget=Math.min(240,c.budget+60)},1000)
  beat.unref();topUp.unref()
  return api

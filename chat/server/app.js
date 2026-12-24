@@ -24,12 +24,12 @@ import {social} from './social.js'
 import {Fail,need} from './errors.js'
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'}
 const COOKIE='openstream_session'
-export function createApp({patience={request:60000,upload:30000},database=':memory:',origin,open:openSignup=false,trustProxy=false,publicDir,voice:voiceOptions,push:pushOptions,filesDir,maxFile,quota,log=console.error}={}){
+export function createApp({beat,patience={request:60000,upload:30000},database=':memory:',origin,open:openSignup=false,trustProxy=false,publicDir,voice:voiceOptions,push:pushOptions,filesDir,maxFile,quota,log=console.error}={}){
  const db=open(database),perms=permissions(db),auth=makeAuth(db),limits=limiter()
  const allowed=origin?new URL(origin):undefined
  const ctx=build({db,perms,auth,limits,config:{open:openSignup}})
  const calls=voice(ctx,voiceOptions)
- ctx.gateway=gateway({db,perms,snapshot:ctx.snapshot,onMessage:(c,m)=>m?.type==='focus'?c.focused=m.data?.on===true:calls.onMessage(c,m),onOffline:calls.onOffline,beforeSync:calls.sweep})
+ ctx.gateway=gateway({db,perms,snapshot:ctx.snapshot,onMessage:(c,m)=>m?.type==='focus'?c.focused=m.data?.on===true:calls.onMessage(c,m),onOffline:calls.onOffline,beforeSync:calls.sweep,every:beat})
  social(ctx)
  ctx.raw=[] // Handlers that stream their own request or response body.
  const temporary=filesDir?undefined:mkdtempSync(join(tmpdir(),'openstream-chat-'))

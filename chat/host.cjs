@@ -4168,7 +4168,7 @@ var import_websocket = __toESM(require_websocket(), 1);
 var import_websocket_server = __toESM(require_websocket_server(), 1);
 
 // chat/server/gateway.js
-function gateway({ db, perms, snapshot, onMessage, onOffline, beforeSync }) {
+function gateway({ db, perms, snapshot, onMessage, onOffline, beforeSync, every = 25e3 }) {
   const wss = new import_websocket_server.default({ noServer: true, maxPayload: 128 * 1024, perMessageDeflate: { threshold: 2048, serverNoContextTakeover: true, clientNoContextTakeover: true, concurrencyLimit: 4 } }), users = /* @__PURE__ */ new Map();
   let closed = false;
   const online = (user) => users.has(user), unseen = /* @__PURE__ */ new Set(), visible = (user) => users.has(user) && !unseen.has(user);
@@ -4260,6 +4260,7 @@ function gateway({ db, perms, snapshot, onMessage, onOffline, beforeSync }) {
           }
         });
         push2(c, raw2("ready", snapshot(c.user)));
+        push2(c, raw2("beat", every));
         if (first && visible(c.user)) toUsers(peersOf(c.user).filter((u) => u !== c.user), "presence", { user: c.user, online: true });
       });
     },
@@ -4277,9 +4278,10 @@ function gateway({ db, perms, snapshot, onMessage, onOffline, beforeSync }) {
       else {
         c.alive = false;
         c.ping();
+        push2(c, raw2("beat", every));
       }
     }
-  }, 25e3);
+  }, every);
   const topUp = setInterval(() => {
     for (const c of wss.clients) c.budget = Math.min(240, c.budget + 60);
   }, 1e3);
@@ -5995,12 +5997,12 @@ function social(ctx) {
 // chat/server/app.js
 var types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
 var COOKIE = "openstream_session";
-function createApp({ patience = { request: 6e4, upload: 3e4 }, database = ":memory:", origin, open: openSignup = false, trustProxy = false, publicDir, voice: voiceOptions, push: pushOptions, filesDir, maxFile, quota, log = console.error } = {}) {
+function createApp({ beat, patience = { request: 6e4, upload: 3e4 }, database = ":memory:", origin, open: openSignup = false, trustProxy = false, publicDir, voice: voiceOptions, push: pushOptions, filesDir, maxFile, quota, log = console.error } = {}) {
   const db = open(database), perms = permissions(db), auth2 = auth(db), limits = limiter();
   const allowed = origin ? new URL(origin) : void 0;
   const ctx = build({ db, perms, auth: auth2, limits, config: { open: openSignup } });
   const calls = voice(ctx, voiceOptions);
-  ctx.gateway = gateway({ db, perms, snapshot: ctx.snapshot, onMessage: (c, m) => m?.type === "focus" ? c.focused = m.data?.on === true : calls.onMessage(c, m), onOffline: calls.onOffline, beforeSync: calls.sweep });
+  ctx.gateway = gateway({ db, perms, snapshot: ctx.snapshot, onMessage: (c, m) => m?.type === "focus" ? c.focused = m.data?.on === true : calls.onMessage(c, m), onOffline: calls.onOffline, beforeSync: calls.sweep, every: beat });
   social(ctx);
   ctx.raw = [];
   const temporary = filesDir ? void 0 : (0, import_node_fs2.mkdtempSync)((0, import_node_path2.join)((0, import_node_os.tmpdir)(), "openstream-chat-"));
