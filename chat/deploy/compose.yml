@@ -1,0 +1,66 @@
+# Host networking keeps visitors' real addresses, which rate limits and call setup need. Linux only.
+name: openstream-chat
+services:
+  chat:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    network_mode: host
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      ORIGIN: https://${DOMAIN:?Set DOMAIN in the .env file}
+      TRUST_PROXY: "1"
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SECRET: ${TURN_SECRET:-}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
+      USER_QUOTA_MB: ${USER_QUOTA_MB:-2048}
+    volumes: ["data:/data", "backups:/backups"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get({port:4790,path:'/api/setup',headers:{host:new URL(process.env.ORIGIN).host}},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 30s
+      start_period: 20s
+      start_interval: 1s
+  https:
+    image: caddy:2-alpine
+    network_mode: host
+    restart: unless-stopped
+    depends_on: {chat: {condition: service_healthy}}
+    environment: {DOMAIN: "${DOMAIN}"}
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "certificates:/data"]
+  relay:
+    profiles: [relay]
+    image: coturn/coturn:4-alpine
+    network_mode: host
+    restart: unless-stopped
+    # It must never become a way into the server's own private network.
+    command:
+      - -n
+      - --log-file=stdout
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET:-}
+      - --realm=${DOMAIN}
+      - --listening-port=3479
+      - --external-ip=${RELAY_IP:-$$(detect-external-ip)}
+      - --min-port=49160
+      - --max-port=49200
+      - --no-tls
+      - --no-dtls
+      - --no-cli
+      - --no-multicast-peers
+      - --user-quota=12
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --denied-peer-ip=::1
+      - --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+volumes: {data: {}, backups: {}, certificates: {}}

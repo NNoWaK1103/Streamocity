@@ -3851,9 +3851,9 @@ var require_websocket_server = __commonJS({
 });
 
 // chat/server/main.js
-var import_node_fs3 = require("node:fs");
+var import_node_fs4 = require("node:fs");
 var import_node_crypto6 = require("node:crypto");
-var import_node_path3 = require("node:path");
+var import_node_path4 = require("node:path");
 
 // chat/server/app.js
 var import_node_http = __toESM(require("node:http"), 1);
@@ -4362,7 +4362,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
     need(i && (!i.expires || i.expires > Date.now()) && (!i.max_uses || i.uses < i.max_uses), 404, "This invite is invalid or has expired");
     return i;
   }
-  function join4(user, i) {
+  function join5(user, i) {
     need(!db.get("select 1 from bans where server_id=? and user_id=?", i.server_id, user), 403, "You are banned from this server");
     if (db.get("select 1 from members where server_id=? and user_id=?", i.server_id, user)) return false;
     need(db.get("select count(*) n from members where user_id=?", user).n < 100, 400, "You have reached the 100 server limit");
@@ -4390,7 +4390,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
       const i = allowed();
       need(!db.get("select 1 from users where username=?", name), 409, "That username is taken");
       db.run("insert into users(id,username,display,password,color,created) values(?,?,?,?,?,?)", id, name, display, hash, Math.floor(Math.random() * 8), Date.now());
-      if (i) join4(id, i);
+      if (i) join5(id, i);
       return i?.server_id;
     });
     if (server) joined(server);
@@ -4635,7 +4635,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
   route("POST", "/invites/:code", ({ user, p }) => {
     limits.take("join:" + user, 20, 600);
     const i = invite(p.code);
-    if (db.tx(() => join4(user, i))) joined(i.server_id);
+    if (db.tx(() => join5(user, i))) joined(i.server_id);
     return { body: { server: i.server_id } };
   });
   Object.assign(ctx, { snapshot, hydrate, authors, getUser, visibleMessage, message, post, limits, auth: auth2, config, serverChannel, joined });
@@ -5522,11 +5522,87 @@ function stunServer(port, host) {
   });
 }
 
+// chat/server/backup.js
+var import_node_fs3 = require("node:fs");
+var import_node_sqlite2 = require("node:sqlite");
+var import_node_child_process = require("node:child_process");
+var import_node_path3 = require("node:path");
+var NAME = /^openstream-(auto|manual)-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d$/;
+var PART = /^openstream-(auto|manual)-\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.part$/;
+var backups = (dir, kind) => (0, import_node_fs3.existsSync)(dir) ? (0, import_node_fs3.readdirSync)(dir).filter((n) => NAME.test(n) && (!kind || n.startsWith(`openstream-${kind}-`))).sort((a, b) => a.slice(-19) < b.slice(-19) ? -1 : 1) : [];
+var age = (name, now = Date.now()) => now - Date.parse(name.slice(-19).replace(/T(\d\d)-(\d\d)-(\d\d)$/, "T$1:$2:$3Z"));
+async function backup(data, dir, { kind = "manual", keep, now = /* @__PURE__ */ new Date() } = {}) {
+  const live = (0, import_node_path3.join)(data, "chat.db");
+  if (!(0, import_node_fs3.existsSync)(live)) throw Error("No database found in " + data);
+  const name = `openstream-${kind}-${now.toISOString().slice(0, 19).replaceAll(":", "-")}`, final = (0, import_node_path3.join)(dir, name), part = final + ".part";
+  (0, import_node_fs3.mkdirSync)(dir, { recursive: true, mode: 448 });
+  if ((0, import_node_fs3.existsSync)(final)) throw Error("A backup from this second already exists");
+  for (const n of (0, import_node_fs3.readdirSync)(dir)) if (PART.test(n) && n.startsWith(`openstream-${kind}-`)) (0, import_node_fs3.rmSync)((0, import_node_path3.join)(dir, n), { recursive: true });
+  (0, import_node_fs3.mkdirSync)((0, import_node_path3.join)(part, "files"), { recursive: true, mode: 448 });
+  let missing = 0, files2 = 0;
+  const source = new import_node_sqlite2.DatabaseSync(live, { readOnly: true, timeout: 5e3 });
+  try {
+    await (0, import_node_sqlite2.backup)(source, (0, import_node_path3.join)(part, "chat.db"), { rate: 2 ** 31 - 1 });
+  } finally {
+    source.close();
+  }
+  const copy = new import_node_sqlite2.DatabaseSync((0, import_node_path3.join)(part, "chat.db"));
+  try {
+    copy.exec("pragma journal_mode=delete");
+    const check = copy.prepare("pragma quick_check").get();
+    if (Object.values(check)[0] !== "ok") throw Error("The copied database is damaged: " + Object.values(check)[0]);
+    const last = backups(dir).at(-1);
+    for (const { id } of copy.prepare("select id from files").iterate()) {
+      const to = (0, import_node_path3.join)(part, "files", id);
+      try {
+        if (!last) throw 0;
+        (0, import_node_fs3.linkSync)((0, import_node_path3.join)(dir, last, "files", id), to);
+        files2++;
+        continue;
+      } catch {
+      }
+      try {
+        (0, import_node_fs3.copyFileSync)((0, import_node_path3.join)(data, "files", id), to, import_node_fs3.constants.COPYFILE_FICLONE);
+        files2++;
+      } catch (e) {
+        if (e.code !== "ENOENT") throw e;
+        missing++;
+      }
+    }
+  } finally {
+    copy.close();
+  }
+  (0, import_node_fs3.renameSync)(part, final);
+  if (keep) for (const n of backups(dir, kind).slice(0, -keep)) (0, import_node_fs3.rmSync)((0, import_node_path3.join)(dir, n), { recursive: true });
+  return { path: final, files: files2, missing };
+}
+function daily(dir, run = () => (0, import_node_child_process.spawn)(process.execPath, [process.argv[1], "backup", "--auto"], { stdio: "inherit", windowsHide: true })) {
+  let busy = false;
+  const check = () => {
+    const last = backups(dir, "auto").at(-1);
+    if (busy || last && age(last) < 864e5) return;
+    busy = true;
+    const p = run();
+    p.on("error", (e) => {
+      busy = false;
+      console.error("Backup failed: " + e.message);
+    });
+    p.on("exit", (code) => {
+      busy = false;
+      if (code) console.error("Backup failed. The next try is in one hour.");
+    });
+  };
+  check();
+  const timer = setInterval(check, 36e5);
+  timer.unref();
+  return () => clearInterval(timer);
+}
+
 // chat/server/main.js
-var { PORT = 4790, HOST = "127.0.0.1", ORIGIN, DATA = "chat-data", OPEN_REGISTRATION, TRUST_PROXY, ICE_SERVERS, TURN_URLS, TURN_SECRET, STUN_PORT = ORIGIN ? "3478" : "0", VOICE_LIMIT = "10", MAX_UPLOAD_MB = "25", USER_QUOTA_MB = "2048" } = process.env;
+var { PORT = 4790, HOST = "127.0.0.1", ORIGIN, DATA = "chat-data", OPEN_REGISTRATION, TRUST_PROXY, ICE_SERVERS, TURN_URLS, TURN_SECRET, STUN_PORT = ORIGIN ? "3478" : "0", VOICE_LIMIT = "10", MAX_UPLOAD_MB = "25", USER_QUOTA_MB = "2048", BACKUP_DIR, BACKUP_KEEP = "7" } = process.env;
 async function resetPassword(name) {
-  const path = (0, import_node_path3.join)(DATA, "chat.db");
-  if (!name || !(0, import_node_fs3.existsSync)(path)) throw Error(name ? "No database found in " + DATA : "Give a username");
+  const path = (0, import_node_path4.join)(DATA, "chat.db");
+  if (!name || !(0, import_node_fs4.existsSync)(path)) throw Error(name ? "No database found in " + DATA : "Give a username");
   const db = open(path), user = db.get("select id from users where username=?", name);
   try {
     if (!user) throw Error("Nobody uses that username");
@@ -5541,7 +5617,14 @@ Ask them to sign in and change it. Restart the server to disconnect devices that
     db.close();
   }
 }
+async function runBackup(arg) {
+  const auto = arg === "--auto", dir = auto ? BACKUP_DIR : arg || BACKUP_DIR;
+  if (!dir) throw Error("Give a folder for the backup, or set BACKUP_DIR");
+  const keep = Math.max(1, Math.trunc(+BACKUP_KEEP) || 7), r = await backup(DATA, dir, auto ? { kind: "auto", keep } : {});
+  console.log(`Backed up to ${r.path} with ${r.files} files${r.missing ? `. ${r.missing} files were missing or deleted meanwhile` : ""}`);
+}
 async function main() {
+  if (process.argv[2] === "backup") return runBackup(process.argv[3]);
   if (process.argv[2] === "reset-password") return resetPassword(process.argv[3]);
   if (!ORIGIN && !["127.0.0.1", "localhost", "::1"].includes(HOST)) {
     console.error("Set ORIGIN to the public address (for example https://chat.example.com) before listening on " + HOST);
@@ -5559,10 +5642,11 @@ async function main() {
     console.error("Set both TURN_URLS and TURN_SECRET");
     process.exit(1);
   }
-  (0, import_node_fs3.mkdirSync)(DATA, { recursive: true, mode: 448 });
-  const app = createApp({ filesDir: (0, import_node_path3.join)(DATA, "files"), maxFile: +MAX_UPLOAD_MB * 1048576, quota: +USER_QUOTA_MB * 1048576, database: (0, import_node_path3.join)(DATA, "chat.db"), origin: ORIGIN, open: OPEN_REGISTRATION === "1", trustProxy: TRUST_PROXY === "1", voice: { ice, limit: +VOICE_LIMIT, turn: TURN_URLS ? { urls: TURN_URLS.split(","), secret: TURN_SECRET } : void 0 }, publicDir: process.env.PUBLIC_DIR || "chat/public" });
+  (0, import_node_fs4.mkdirSync)(DATA, { recursive: true, mode: 448 });
+  const app = createApp({ filesDir: (0, import_node_path4.join)(DATA, "files"), maxFile: +MAX_UPLOAD_MB * 1048576, quota: +USER_QUOTA_MB * 1048576, database: (0, import_node_path4.join)(DATA, "chat.db"), origin: ORIGIN, open: OPEN_REGISTRATION === "1", trustProxy: TRUST_PROXY === "1", voice: { ice, limit: +VOICE_LIMIT, turn: TURN_URLS ? { urls: TURN_URLS.split(","), secret: TURN_SECRET } : void 0 }, publicDir: process.env.PUBLIC_DIR || "chat/public" });
   const port = await app.listen(+PORT, HOST);
   console.log("OpenStream Chat is ready at " + (ORIGIN || "http://127.0.0.1:" + port));
+  if (BACKUP_DIR) daily(BACKUP_DIR);
   for (const s of ["SIGINT", "SIGTERM"]) process.once(s, () => (stun?.close(), app).close().then(() => process.exit(0)));
 }
 main().catch((e) => {

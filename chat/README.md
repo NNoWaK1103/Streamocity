@@ -21,9 +21,26 @@ Without installing dependencies, run `Start-Chat.cmd` on Windows or `Start-Chat.
 | `STUN_PORT` | UDP port for the built-in address lookup. Default 3478 when `ORIGIN` is set, `0` turns it off |
 | `TURN_URLS`, `TURN_SECRET` | Optional relay for networks that block direct connections, using coturn's `use-auth-secret` |
 | `MAX_UPLOAD_MB`, `USER_QUOTA_MB` | Largest single file, and total space for each person. Defaults 25 and 2048 |
+| `BACKUP_DIR`, `BACKUP_KEEP` | Folder for a daily backup, and how many to keep. Off by default, keeps 7 |
 | `ICE_SERVERS` | Extra WebRTC servers as JSON |
 
 For access from other devices, put it behind a reverse proxy with HTTPS and set `ORIGIN`. Browsers only allow microphones and screen capture on HTTPS or localhost.
+
+## Host it online
+`deploy/` runs the server behind automatic HTTPS. You need a Linux computer with Docker, and a domain name that points to it.
+
+1. Open TCP ports 80 and 443 and UDP port 3478. On a home network, forward them to the server.
+2. In `chat/deploy`, create a file named `.env` containing `DOMAIN=chat.example.com`.
+3. Run `docker compose up -d --build`.
+4. Open the address straight away and create the first account, because the first one needs no invite.
+
+Daily backups go to the `backups` volume. To reset a password, run `docker compose exec chat node host.cjs reset-password NAME`.
+
+Some mobile and office networks block direct calls. The optional relay carries those calls through your server, which then uses about as much upload and download as the calls do:
+
+1. Add `TURN_SECRET=` with a long random value to `.env`, for example from `openssl rand -hex 32`. Also add `TURN_URLS=turn:chat.example.com:3479,turn:chat.example.com:3479?transport=tcp`.
+2. Open port 3479 for TCP and UDP, and UDP ports 49160 to 49200.
+3. Run `docker compose --profile relay up -d --build`. If the server only has a private address, also set `RELAY_IP` to its public one.
 
 ## Apps
 Every app shows the web client served by your server, so they all update together.
@@ -44,7 +61,9 @@ Large PNG, JPEG and WebP pictures are resized to 2048 pixels before upload. JPEG
 In a call, choose **Watch a file together** and pick a video. Everyone else picks their own copy. Play, pause and seek are shared, small drift is corrected by a slight speed change, and no video is sent. Files must be in a format the browser can play. The file name, length and size are shared with the call. The file itself stays on each computer.
 
 ## Looking after a server
-- **Back up:** stop the server and copy the whole `DATA` folder.
+- **Back up:** run `node chat/host.cjs backup FOLDER`, with the same `DATA` setting. It is safe while the server runs. Set `BACKUP_DIR` to do this every day. Keep a copy on another computer or drive too, because a backup on the same disk is lost with it.
+- **Restore:** stop the server, rename the old `DATA` folder, copy the chosen backup in its place, and start the server.
+- **Backups are private:** they contain every message and file.
 - **Forgotten password:** on the server computer run `node chat/host.cjs reset-password NAME`, with the same `DATA` setting.
 - **Size:** `npm run load:chat 500` simulates a busy server. Text comfortably serves hundreds of people. Voice rooms are limited separately.
 
