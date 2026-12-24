@@ -6,7 +6,8 @@ import {P,can,channelTitle} from './model.js'
 import {Avatar,Form,Icon,IconButton,Modal,nameOf} from './ui.jsx'
 import {Party,PartyButton} from './party.jsx'
 import {userTabs} from './dialogs.jsx'
-import {voice,presets,join,leave,setMuted,setDeaf,shareScreen,shareCamera,stopStream,watch,unwatch,viewers,volume,setVolume,ptt,openMic} from './voice.js'
+import {voice,presets,join,leave,setMuted,setDeaf,shareScreen,shareCamera,stopStream,watch,unwatch,viewers,volume,setVolume,setBuffer,ptt,openMic} from './voice.js'
+import {renderer} from '../../renderer.js'
 const canShare=()=>!!navigator.mediaDevices?.getDisplayMedia
 function Controls({c}){
  useStore()
@@ -29,19 +30,37 @@ function Share(){
   <label class="check"><input type="checkbox" name="adapt" defaultChecked={pref.get('adapt',true)}/> Shrink the picture for viewers who cannot keep up</label>
   <p class="dim">Up to {total<1000?Math.round(total)+' kbps':(total/1000).toFixed(1)+' Mbps'} of upload for each person watching. Nothing is sent until someone watches.</p></Form></Modal>
 }
-function Video({stream,muted,label,sound}){
+// Original keeps the browser's own playback, which graphics driver upscalers such as RTX need.
+const looks=[['','Original'],['Clean','Cleaner · movies and compressed video'],['Detail','Sharper · text and games']]
+function Picture(){
+ const s=useStore(),look=s.look??pref.get('look','')
+ return <Modal title="Picture options"><div class="stack"><fieldset class="statuses"><legend>Picture on this device</legend>{looks.map(([v,n])=><label key={v}><input type="radio" name="look" checked={look===v} onChange={()=>{pref.set('look',v);set({look:v})}}/>{n}</label>)}</fieldset><p class="dim">Cleaner and Sharper use a little of your graphics card, only while the picture is shown larger than it arrives. Keep Original if you use RTX video enhancement.</p>
+  <label class="field"><span>Delay</span><select value={pref.get('buffer',0)} onChange={e=>setBuffer(+e.currentTarget.value)}><option value={0}>Automatic</option><option value={40}>Short · for games</option><option value={250}>Smooth · for an uneven connection</option></select></label></div></Modal>
+}
+function Watched({stream,muted,label,shown}){
+ const box=useRef(),look=useStore().look??pref.get('look','')
+ useEffect(()=>{
+  if(!look)return shown('')
+  const v=box.current.querySelector('video'),c=document.createElement('canvas');c.hidden=true;c.setAttribute('aria-hidden','true');box.current.append(c)
+  let text='';const status={get textContent(){return text},set textContent(t){text=t;shown(c.hidden?'':t)}}
+  const r=renderer(v,c,{value:'Auto'},{checked:false},status,{value:look});r.refresh()
+  return ()=>{r.stop();c.remove();shown('')}
+ },[look,stream])
+ return <div class="screen" ref={box}><Video stream={stream} muted={muted} label={label}/></div>
+}
+function Video({stream,muted,label}){
  const ref=useRef()
  useEffect(()=>{const v=ref.current;v.srcObject=stream;v.play().catch(()=>{});return ()=>{v.srcObject=null}},[stream])
  useEffect(()=>{ref.current.muted=!!muted},[muted])
  return <video ref={ref} autoplay playsinline muted={muted} aria-label={label} onDblClick={e=>e.currentTarget.requestFullscreen?.()}/>
 }
 function Stream({m,kind}){
- const s=useStore(),box=useRef(),mine=m.peer===voice.self,i=voice.ins.get(m.peer+':'+kind),name=nameOf(m.user),own=voice[kind],[quiet,setQuiet]=useState(false)
+ const s=useStore(),box=useRef(),mine=m.peer===voice.self,i=voice.ins.get(m.peer+':'+kind),name=nameOf(m.user),own=voice[kind],[quiet,setQuiet]=useState(false),[drawn,setDrawn]=useState('')
  const x=i?.stats,seen=viewers(kind)
- return <figure class={'tile stream '+kind} ref={box}>{mine?own&&<Video stream={own.stream} muted label={`Your ${kind}`}/>:i?.stream&&!i.failed?<Video stream={i.stream} muted={quiet||voice.deaf} label={`${name}'s ${kind}`}/>
+ return <figure class={'tile stream '+kind} ref={box}>{mine?own&&<Video stream={own.stream} muted label={`Your ${kind}`}/>:i?.stream&&!i.failed?kind==='screen'?<Watched stream={i.stream} muted={quiet||voice.deaf} label={`${name}'s ${kind}`} shown={setDrawn}/>:<Video stream={i.stream} muted={quiet||voice.deaf} label={`${name}'s ${kind}`}/>
   :<div class="offer"><Avatar id={m.user}/><p>{i?.failed?'Could not connect to this stream.':i?'Connecting…':`${name} is sharing ${kind==='screen'?'their screen':'video'}`}</p>{(!i||i.failed)&&<button type="button" class="primary" onClick={()=>watch(m.peer,kind)}>{i?'Try again':'Watch'}</button>}</div>}
-  <figcaption><span>{mine?kind==='screen'?`You · ${seen} watching`:'You':name}</span>{x&&kind==='screen'&&<small>{x.width}×{x.height} · {Math.round(x.fps??0)} fps · {x.codec}{x.kbps!==undefined&&` · ${x.kbps} kbps`}{x.route==='relayed'&&' · relayed'}</small>}
-   <span class="end">{i?.stream&&i.sound&&<IconButton icon="voice" off={quiet} label={quiet?'Unmute stream':'Mute stream'} onClick={()=>setQuiet(!quiet)}/>}{(i?.stream||mine)&&<IconButton icon="full" label="Full screen" onClick={()=>document.fullscreenElement?document.exitFullscreen():box.current.requestFullscreen?.()}/>}{!mine&&i&&<IconButton icon="close" label="Stop watching" onClick={()=>unwatch(m.peer,kind)}/>}</span></figcaption></figure>
+  <figcaption><span>{mine?kind==='screen'?`You · ${seen} watching`:'You':name}</span>{x&&kind==='screen'&&<small>{x.width}×{x.height} · {Math.round(x.fps??0)} fps · {x.codec}{x.kbps!==undefined&&` · ${x.kbps} kbps`}{x.route==='relayed'&&' · relayed'}{drawn&&` · shown at ${drawn}`}</small>}
+   <span class="end">{i?.stream&&i.sound&&<IconButton icon="voice" off={quiet} label={quiet?'Unmute stream':'Mute stream'} onClick={()=>setQuiet(!quiet)}/>}{i?.stream&&kind==='screen'&&<IconButton icon="gear" label="Picture options" onClick={()=>set({modal:Picture})}/>}{(i?.stream||mine)&&<IconButton icon="full" label="Full screen" onClick={()=>document.fullscreenElement?document.exitFullscreen():box.current.requestFullscreen?.()}/>}{!mine&&i&&<IconButton icon="close" label="Stop watching" onClick={()=>unwatch(m.peer,kind)}/>}</span></figcaption></figure>
 }
 function Person({m}){
  useStore()

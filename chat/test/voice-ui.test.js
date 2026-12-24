@@ -31,6 +31,13 @@ test('voice, screen sharing and calls carry real media',{timeout:90000},async()=
   await a.getByText('1 watching').waitFor();
   // Call controls stay reachable while a stream fills the stage.
   assert.ok(await b.getByRole('button',{name:'Leave',exact:true}).evaluate(e=>{const r=e.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)===e}));await Promise.all([shot(a,'sharing'),shot(b,'watching')])
+  // The viewer's own graphics card can improve an enlarged picture. The received size stays reported.
+  await b.getByRole('button',{name:'Picture options'}).click();await b.getByLabel('Cleaner').check();await b.getByLabel('Delay').selectOption('250');await b.getByRole('button',{name:'Close',exact:true}).click()
+  assert.ok(await b.evaluate(()=>pcs.flatMap(x=>x.connectionState==='connected'?x.getReceivers():[]).some(r=>r.track.kind==='video'&&r.jitterBufferTarget===250)))
+  assert.equal(await b.locator('.screen canvas:visible').count(),0,'no work while the picture is not enlarged')
+  await b.locator('.stream.screen').getByRole('button',{name:'Full screen'}).click();const canvas=b.locator('.screen canvas:visible');await canvas.waitFor()
+  const drawn=await canvas.evaluate(c=>c.width);assert.ok(drawn>size[0],drawn+' from '+size[0]);await b.getByText(/854×480 .* shown at \d+ × \d+ · Clean|\d+×\d+ .* shown at \d+ × \d+ · Clean/).waitFor();await shot(b,'cleaner')
+  await b.evaluate(()=>document.exitFullscreen());await b.getByRole('button',{name:'Picture options'}).click();await b.getByLabel('Original').check();await b.getByRole('button',{name:'Close',exact:true}).click();assert.equal(await b.locator('.screen canvas').count(),0)
   // A dropped server connection recovers the call and the stream by itself.
   for(const x of s.app.ctx.gateway.wss.clients)x.terminate()
   await b.waitForFunction(()=>pcs.length>5);await b.waitForFunction(()=>{const v=document.querySelector('.stream.screen video');return v?.videoWidth>0&&v.currentTime>.3})

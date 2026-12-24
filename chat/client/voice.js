@@ -115,6 +115,9 @@ async function serve(peer,kind,sid){
  if(outs.get(k)!==o)return
  signal(peer,{kind,sid,sender:true,description:pc.localDescription,plan,budget:s.audio});changed()
 }
+// How long received video waits before it is shown. More hides an uneven connection, less feels more direct.
+const buffer=i=>{const ms=pref.get('buffer',0);for(const r of i.pc?.getReceivers()??[])if('jitterBufferTarget' in r)try{r.jitterBufferTarget=ms||null}catch{/* The browser keeps its own choice. */}}
+export function setBuffer(ms){pref.set('buffer',ms);for(const i of voice.ins.values())buffer(i);changed()}
 export function watch(peer,kind){
  const m=member(peer);if(!m)return
  const k=key(peer,kind);closeIn(k);wanted.add(m.user+':'+kind)
@@ -142,7 +145,7 @@ async function onStream(from,d){
  if(d.description?.type!=='offer'||i.pc)return
  const pc=i.pc=new RTCPeerConnection({iceServers:ice})
  pc.onicecandidate=e=>{if(e.candidate)signal(from,{kind:d.kind,sid:i.sid,candidate:e.candidate})}
- pc.ontrack=e=>{i.stream??=new MediaStream();i.stream.addTrack(e.track);if(e.track.kind==='audio')i.sound=true;i.failed=false;changed()}
+ pc.ontrack=e=>{i.stream??=new MediaStream();i.stream.addTrack(e.track);if(e.track.kind==='audio')i.sound=true;i.failed=false;buffer(i);changed()}
  pc.onconnectionstatechange=()=>{if(pc.connectionState==='failed'&&voice.ins.get(k)===i){i.failed=true;changed()}}
  await pc.setRemoteDescription(d.description);await flush(i)
  await planAnswer(pc,d.plan);await answer(pc,d.budget)
