@@ -2,24 +2,8 @@
 // It is kept in finished pieces on disk, so a lost connection continues instead of starting again.
 import {changed,hooks,pref,toast} from './store.js'
 import {voice,member,network,signal} from './voice.js'
+import {piece,pace} from './pieces.js'
 const CHUNK=65536,MB=1<<20,WINDOW=32*MB
-export const piece=size=>Math.max(1,Math.ceil(size/256/MB))*MB
-// Sends faster while replies come back quickly, and slower as soon as they are held up. A call shares the same connection.
-export function pace(rate=1e5){
- let base=Infinity,cut=-Infinity,first=true
- return {
-  get rate(){return rate},
-  reply(ms,busy,now){
-   base=Math.min(base+.02,ms)
-   if(ms>base+40){
-    // Replies to questions asked before the last change say nothing about the new speed.
-    if(now-ms<cut)return
-    rate=Math.max(30000,rate*(first?.5:.75));cut=now;first=false
-   }else if(busy)rate=Math.min(2e8,rate*(first?1.5:1.07))
-  },
-  silent(){rate=Math.max(30000,rate*.5);first=false}
- }
-}
 const kind=name=>/\.webm$/i.test(name)?'video/webm':/\.mkv$/i.test(name)?'video/x-matroska':'video/mp4'
 export const film={get:null,asks:[],sends:[],mine:null,ready:null}
 const allowed=new Set(),wait=ms=>new Promise(r=>setTimeout(r,ms)),holder=()=>voice.members.get(voice.channel)?.find(m=>m.user===voice.party?.owner&&m.peer!==voice.self)
