@@ -1,0 +1,144 @@
+# OpenStream Chat
+A self-hosted chat and streaming app inspired by Discord. One Node.js process and one SQLite file, with no outside services.
+
+## Try it in five minutes
+1. Install Node.js 24, then run `Start-Chat.cmd` on Windows or `Start-Chat.sh` on Linux. Your browser opens.
+2. Create the first account. It needs no invite.
+3. Choose **Add a server**, then the link icon next to its name to invite people.
+4. Click **Lounge** to join voice, then **Share screen**.
+
+This works on one computer only, because browsers allow microphones and screen sharing only on HTTPS or the same computer. To see both sides, open a private window and join with an invite. To bring in friends, see [Host it online](#host-it-online).
+
+### Which way to watch together?
+| You want to | Use | Upload for the person sharing |
+|---|---|---|
+| Watch a film you both have as a file | **Watch a file together** in a call | Almost none. Everyone plays their own copy at full quality |
+| Show a game, a browser tab or a film only you have | **Share screen** | One stream per viewer, from 350 kbps |
+| Do that for several people on a slow connection | **Share screen** with **Save my upload** | One stream, if a viewer has **Help pass streams on** turned on |
+
+## Run
+```
+npm ci
+npm run chat
+```
+It listens on `http://127.0.0.1:4790`. The first account can be created freely on this computer. With `ORIGIN` set, it needs the setup code that the server prints when it starts. Everyone after that needs an invite from a server member.
+
+Without installing dependencies, run `Start-Chat.cmd` on Windows or `Start-Chat.sh` on Linux.
+
+| Variable | Purpose |
+|---|---|
+| `PORT`, `HOST` | Listening address. Default `127.0.0.1:4790` |
+| `ORIGIN` | Exact public address, such as `https://chat.example.com`. Required when `HOST` is not loopback |
+| `DATA` | Folder for the database and uploaded files. Back up the whole folder. Default `chat-data` |
+| `OPEN_REGISTRATION=1` | Let anyone who can reach the server create an account |
+| `TRUST_PROXY=1` | Read client addresses from the last `X-Forwarded-For` entry. Set only behind your own reverse proxy |
+| `VOICE_LIMIT` | Most people in one voice channel. Default 10 |
+| `STUN_PORT` | UDP port for the built-in address lookup. Default 3478 when `ORIGIN` is set, `0` turns it off |
+| `TURN_URLS`, `TURN_SECRET` | Optional relay for networks that block direct connections, using coturn's `use-auth-secret` |
+| `MAX_UPLOAD_MB`, `USER_QUOTA_MB` | Largest single file, and total space for each person. Defaults 25 and 2048 |
+| `BACKUP_DIR`, `BACKUP_KEEP` | Folder for a daily backup, and how many to keep. Off by default, keeps 7 |
+| `PUSH=1` | Offer notifications while the app is closed. Uses the browser makers' push services |
+| `ICE_SERVERS` | Extra WebRTC servers as JSON |
+
+For access from other devices, put it behind a reverse proxy with HTTPS and set `ORIGIN`. Browsers only allow microphones and screen capture on HTTPS or localhost.
+
+## Host it online
+`deploy/` runs the server behind automatic HTTPS. You need a Linux computer with Docker, and a domain name that points to it.
+
+1. Open TCP ports 80 and 443 and UDP port 3478. On a home network, forward them to the server.
+2. In `chat/deploy`, create a file named `.env` containing `DOMAIN=chat.example.com`.
+3. Run `docker compose up -d --build`.
+4. Run `docker compose logs chat` and copy the setup code. Open the address and create the first account with it. Nobody can register without the code, and it stops working once that account exists. A restart prints a new one.
+
+If `docker compose ps` shows `https` as unhealthy, another program is probably using port 443.
+
+Daily backups go to the `backups` volume. To reset a password, run `docker compose exec chat node host.cjs reset-password NAME`.
+
+Some mobile and office networks block direct calls. The optional relay carries those calls through your server, which then uses about as much upload and download as the calls do:
+
+1. Add `TURN_SECRET=` with a long random value to `.env`, for example from `openssl rand -hex 32`. Also add `TURN_URLS=turn:chat.example.com:3479,turn:chat.example.com:3479?transport=tcp`.
+2. Open port 3479 for TCP and UDP, and UDP ports 49160 to 49200.
+3. Run `docker compose --profile relay up -d --build`. If the server only has a private address, also set `RELAY_IP` to its public one.
+
+## Apps
+Every app shows the web client served by your server, so they all update together.
+
+- **Windows and Linux** (`desktop/`): Electron app with a screen and window picker. On Windows it can share computer sound. `npm ci`, then `npm start` or `npm run dist`.
+- **Android** (`android/`): messages, voice, camera, files and watching streams. Calls keep running in the background. Build with `./gradlew assembleDebug`. It cannot share the phone's screen.
+- **Phones without the app**: open the server address in a browser and add it to the home screen.
+
+Apps ask for a server address or invite link, and require HTTPS except on the same computer. Builds are not signed with a release key, so Windows and Android warn before installing. Android message notifications arrive only while the app is still running, because there is no push service.
+
+## Threads, emoji and status
+A thread starts from one message and always has its channel's permissions. Server managers can add custom emoji, used as `:name:` in that server's messages. **Invisible** shows you as offline to everyone else, although sending, typing or joining a call still reveals that you are here. **Do not disturb** silences notifications and incoming call alerts.
+
+## Notifications
+Each server, channel and conversation can notify you about every message, only mentions, or nothing, for a set time or until you change it. These choices follow your account. Sounds and desktop notifications are chosen on each device. A muted channel still shows a badge when someone mentions you.
+
+Set `PUSH=1` to offer notifications while the app is closed, in browsers and in the app installed from a browser. Each person turns this on for each device. It needs HTTPS, and on iPhone the app must be on the home screen first. These notifications travel through the browser maker's push service, such as Google, Mozilla, Apple or Microsoft. The text is encrypted for the receiving browser, but the service can see when a device is notified. Without `PUSH=1` nothing is sent to them. The Android app cannot receive these.
+
+## Polls and voice messages
+The **⋯** button next to the message box creates a poll or records a voice message of up to 5 minutes. Votes are shown to other people only as totals, but whoever runs the server can read them in its database. A poll cannot be edited.
+
+## Events and forwarding
+**Events** at the top of a server's channel list plans something for a date, optionally in a voice channel. People who say they are going get a reminder when it starts. Events in a channel someone cannot see are hidden from them. **Forward** copies a message's text to another chat with the writer's name. It does not notify anyone it mentions, and leaves attachments behind.
+
+## Account security
+**Settings > Security** lists every signed-in device and can sign them out. **Two-step sign-in** asks for a code from an authenticator app as well as the password, and gives eight one-time recovery codes. If someone loses both, whoever runs the server can use `node chat/host.cjs reset-password NAME`, which also turns it off. App keys are stored in the server's database, so keep that file and its backups private.
+
+## Soundboard
+Server managers add short sounds under **Server settings > Sounds**. Anyone in one of the server's voice channels can play them, once a second. Each app plays its own copy, so sounds are not streamed. Everyone can set how loud they are, or turn them off.
+
+## Webhooks
+**Channel settings > Webhooks** creates a private address that other programs can post to:
+
+```bash
+curl -H 'Content-Type: application/json' -d '{"content":"Backup finished"}' https://chat.example.com/api/hooks/ID/KEY
+```
+
+For GitHub, add `/github` to the address, choose the `application/json` content type, and pick the events. Pushes, pull requests, issues, releases and failed workflows are shown. Webhooks cannot mention `@everyone`.
+
+## Moderation
+People who can remove members can also time someone out for 5 minutes to 4 weeks. During a timeout they can read, but not write, react or join voice, and leaving and rejoining does not end it. Administrators cannot be timed out. **Slow mode** makes people wait between messages in a channel and its threads.
+
+## Files
+Large PNG, JPEG and WebP pictures are resized to 2048 pixels before upload. JPEG photos are always redrawn, which removes location and camera details. Other files are sent unchanged and keep any details stored inside them. The server decides a file's type from its contents, and unknown types always download instead of opening. Attachments follow the permissions of their channel.
+
+## Poor connections
+Messages written while offline are kept until the page is closed, and go out once, in order, when the connection returns. After ten minutes the app asks before sending. Uploads continue from where they stopped, for up to an hour. If the server goes silent for about a minute, the app opens a new connection by itself.
+
+## Watch together
+In a call, choose **Watch a file together** and pick a video. Everyone else picks their own copy. Play, pause and seek are shared, small drift is corrected by a slight speed change, and no video is sent. Files must be in a format the browser can play. The file name, length and size are shared with the call. The file itself stays on each computer.
+
+## Looking after a server
+- **Back up:** run `node chat/host.cjs backup FOLDER`, with the same `DATA` setting. It is safe while the server runs. Set `BACKUP_DIR` to do this every day. Keep a copy on another computer or drive too, because a backup on the same disk is lost with it.
+- **Restore:** stop the server, rename the old `DATA` folder, copy the chosen backup in its place, and start the server.
+- **Backups are private:** they contain every message and file.
+- **Forgotten password:** on the server computer run `node chat/host.cjs reset-password NAME`, with the same `DATA` setting.
+- **Size:** `npm run load:chat 500` simulates a busy server. Text comfortably serves hundreds of people. Voice rooms are limited separately.
+
+## Voice and streaming
+Voice, cameras and screens go directly between people, so the server carries only setup messages.
+
+- Voice targets 32 kbps of audio for each listener. `npm run bench:chat` measured about 45 kbps each on the wire with a constant tone, and about 5 kbps while muted.
+- The same test sent about 500 kbps for each viewer of the Movie preset, and nothing extra with no viewers. It uses a synthetic picture on one PC.
+- A screen is sent only to people who press **Watch**. Upload grows with each viewer.
+- Quality presets, sender limits and codec selection are shared with OpenStream. **Game** and **Full HD** are new and have not been measured for quality.
+- When a viewer's connection or computer cannot keep up, only that viewer's picture gets smaller, and it grows back when things improve. `npm run adapt:chat 350` measured this once with a demanding moving scene over a 350 kbps link shared with voice: a fixed 480p picture managed 0.6 frames per second, and adapting gave 427×240 at 17. The browser's own scaling gave 318×180 at 17. At 200 kbps none of them were watchable.
+- Viewers can choose **Picture options** on a stream. **Cleaner** and **Sharper** are OpenStream's display filters, run on the viewer's graphics card when the picture is enlarged. They add no upload. They are sharpening filters, not AI, and cannot restore detail that was never sent. **Original** is the default and leaves room for driver upscalers such as RTX video enhancement.
+- **Save my upload** in the sharing window lets viewers who turned on **Help pass streams on** (in Picture options) forward the stream to up to two others each. Forwarded streams are compressed a second time, so they can look slightly worse and arrive a little later. If a helper leaves, their viewers go back to the source. A helper could technically alter what they forward, so the stream always says who is passing it on. With three viewers on the Movie preset, one local run measured 610 kbps of upload for the sharer instead of 1,806. The two passed-on viewers saw 33 ms more delay and 1.5 dB lower PSNR (`npm run pass:chat`). Both settings are off by default.
+- Open UDP port 3478 for calls between networks. Networks that block direct connections also need a TURN server.
+- People in a call can learn each other's IP addresses, as with any direct connection.
+
+## Layout
+- `server/db.js`: schema, migrations, transactions and time-ordered IDs
+- `server/perms.js`: role and channel permissions, with one place that decides who sees what
+- `server/api.js`: HTTP routes
+- `server/gateway.js`: live events over WebSocket
+- `server/voice.js`, `server/stun.js`: voice rooms, connection setup and address lookup
+- `client/voice.js`: microphone, calls and streaming
+- `client/`: Preact interface. Run `npm run build:chat` after changing it and commit `public/`
+- `test/`: run with `npm run test:chat`
+
+## Security model
+Passwords use scrypt. Session tokens are stored only as hashes and sent in an HttpOnly, SameSite=Strict cookie. Requests that change data must come from the app's own origin. Hidden channels answer the same way as missing ones. Messages are not end-to-end encrypted: whoever runs the server can read its database.
