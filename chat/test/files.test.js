@@ -36,6 +36,10 @@ run('parts of a file can be requested for seeking',async s=>{
  for(const [range,want,where] of [['bytes=2-4','234','bytes 2-4/10'],['bytes=7-','789','bytes 7-9/10'],['bytes=-3','789','bytes 7-9/10']]){const r=await s.fetch(w.owner,f.id,{range});assert.equal(r.status,206);assert.equal(r.headers.get('content-range'),where);assert.equal(await r.text(),want)}
  assert.equal((await s.fetch(w.owner,f.id,{range:'bytes=50-'})).status,416)
 })
+run('attachments keep the order they were picked in',async s=>{
+ const w=await s.world(),ids=[];for(const n of 'abc')ids.push((await s.put(w.owner,`/channels/${w.general}/files`,n)).body.file.id)
+ const files=[ids[2],ids[0],ids[1]];assert.deepEqual((await w.owner.call('POST',`/channels/${w.general}/messages`,{files})).body.message.files.map(f=>f.id),files)
+})
 run('size and space limits hold and leave nothing behind',async s=>{
  const w=await s.world(),go=n=>s.put(w.owner,`/channels/${w.general}/files`,'x'.repeat(n))
  assert.equal((await go(101)).status,413);assert.equal((await go(100)).status,201);assert.equal((await go(60)).status,413);await settle();assert.equal(s.disk().length,1)

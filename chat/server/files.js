@@ -91,10 +91,10 @@ export function files(ctx,{dir,maxFile=25*1024*1024,quota=2*1024*1024*1024}){
   need(bits&P.ATTACH,403,'You cannot attach files here')
   for(const f of body.files)need(db.get("select 1 from files where id=? and user_id=? and channel_id=? and message_id is null and kind='attachment'",f,user,channel),400,'An attachment is no longer available. Add it again.')
  })
- ctx.onPost.push((_,__,id,body)=>{for(const f of body.files??[])db.run('update files set message_id=? where id=?',id,f)})
+ ctx.onPost.push((_,__,id,body)=>{(body.files??[]).forEach((f,i)=>db.run('update files set message_id=?,position=? where id=?',id,i,f))})
  ctx.decorate.push(list=>{
   const by=new Map(list.map(m=>[m.id,m]))
-  for(const f of db.all('select id,message_id,name,type,size,width,height from files where message_id in(select value from json_each(?)) order by created',JSON.stringify([...by.keys()]))){const {message_id,...rest}=f;(by.get(message_id).files??=[]).push(rest)}
+  for(const f of db.all('select id,message_id,name,type,size,width,height from files where message_id in(select value from json_each(?)) order by position',JSON.stringify([...by.keys()]))){const {message_id,...rest}=f;(by.get(message_id).files??=[]).push(rest)}
  })
  const drop=(where,...a)=>{const old=db.all('select id from files where '+where,...a);db.run('delete from files where '+where,...a);erase(old)}
  ctx.onMessageDelete.push(id=>drop('message_id=?',id))
