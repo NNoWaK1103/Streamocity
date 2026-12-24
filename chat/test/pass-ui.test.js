@@ -27,7 +27,7 @@ test('a viewer who agreed passes a stream on, and nobody is stranded',{timeout:9
   await b.getByLabel('Help pass streams on').check();await b.getByRole('button',{name:'Close',exact:true}).click()
   await c.getByText('passed on by ann').waitFor();await a.getByText('3 watching').waitFor()
   // Viewers who were already watching move to a helper without losing the picture.
-  await sends(a,1);await sends(b,2);await d.getByText('passed on by ann').waitFor();await plays(d);const gap=await d.evaluate(()=>{clearInterval(look);return gaps*20});assert.ok(gap<100,`no picture for ${gap} ms`)
+  await sends(a,1);await sends(b,2);await d.getByText('passed on by ann').waitFor();await plays(d);const gap=await d.evaluate(()=>{clearInterval(look);return gaps});assert.equal(gap,0,'the picture never disappears')
   // The helper vanishes without a goodbye.
   await b.context().close();await sends(a,2);await plays(c);await a.getByText('2 watching').waitFor()
   await a.getByRole('button',{name:'Stop sharing'}).click();for(const p of [c,d])await p.locator('.stream.screen').waitFor({state:'detached'})
