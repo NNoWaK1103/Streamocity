@@ -2,6 +2,7 @@ import {state,hooks,changed,toast,pref} from './store.js'
 import {send} from './api.js'
 import {profiles,configureVideo,answer} from '../../pipeline.js'
 import {planOffer,planAnswer} from '../../codecs.js'
+import {adapter} from './adapt.js'
 import {selectedRoute} from '../../session.js'
 // The measured OpenStream presets, plus two for people with fast upload.
 export const presets=[
@@ -93,20 +94,21 @@ async function onVoice(from,d){
 }
 
 // --- Screen and camera: one-way connections, opened only when someone watches
+const even=n=>Math.max(2,Math.round(n/2)*2),shrink=(s,k)=>({width:even(s.width*k),height:even(s.height*k)})
 const key=(peer,kind)=>peer+':'+kind
 function closeOut(k){const o=outs.get(k);if(o){outs.delete(k);o.pc.onconnectionstatechange=null;o.pc.close();changed()}}
 function closeIn(k){const i=voice.ins.get(k);if(i){voice.ins.delete(k);clearTimeout(i.timer);i.pc?.close();changed()}}
 async function serve(peer,kind,sid){
  const source=voice[kind];if(!source)return
  const k=key(peer,kind);closeOut(k)
- const pc=new RTCPeerConnection({iceServers:ice}),o={pc,sid,pending:[]};outs.set(k,o)
+ const pc=new RTCPeerConnection({iceServers:ice}),o={pc,sid,pending:[],adapt:source.settings.adapt?adapter():null};outs.set(k,o)
  pc.onicecandidate=e=>{if(e.candidate)signal(peer,{kind,sid,candidate:e.candidate,sender:true})}
  pc.onconnectionstatechange=()=>{if(['failed','closed'].includes(pc.connectionState)&&outs.get(k)===o)closeOut(k)}
  const s=source.settings
  for(const t of source.stream.getTracks()){
   const sender=pc.addTrack(t,source.stream)
   if(t.kind==='audio'){const p=sender.getParameters();for(const e of p.encodings)e.maxBitrate=s.audio;await sender.setParameters(p)}
-  else{o.resize=()=>o.chain=(o.chain??Promise.resolve()).then(()=>pc.signalingState==='closed'?0:configureVideo(sender,source.probe.videoWidth||s.width,source.probe.videoHeight||s.height,{...s,adaptive:false})).catch(()=>{});await o.resize()}
+  else{o.resize=()=>o.chain=(o.chain??Promise.resolve()).then(()=>pc.signalingState==='closed'?0:configureVideo(sender,source.probe.videoWidth||s.width,source.probe.videoHeight||s.height,{...s,...shrink(s,o.adapt?.scale??1),adaptive:false})).catch(()=>{});await o.resize()}
  }
  const plan=await planOffer(pc,s.codec??'auto',{width:s.width,height:s.height,framerate:s.fps,bitrate:s.bitrate})
  await pc.setLocalDescription(await pc.createOffer())
@@ -126,6 +128,7 @@ async function onStream(from,d){
  if(!['screen','camera'].includes(d.kind))return
  const k=key(from,d.kind)
  if(d.watch)return serve(from,d.kind,d.sid)
+ if(d.slow!==undefined){const o=outs.get(k);if(o?.sid===d.sid)o.slow=d.slow===true;return}
  if(d.stop){if(outs.get(k)?.sid===d.sid)closeOut(k);return}
  if(!d.sender){
   const o=outs.get(k);if(o?.sid!==d.sid)return
@@ -154,7 +157,7 @@ async function start(kind,stream,settings){
  voice[kind]={stream,settings,probe};track.onended=()=>stopStream(kind)
  send('voice:state',flags());changed()
 }
-export async function shareScreen(preset,{codec,audio}){
+export async function shareScreen(preset,{codec,audio,adapt=true}){
  const p=presets.find(x=>x.id===preset)??presets[2]
  stopStream('screen')
  const size={width:{max:p.width},height:{max:p.height},frameRate:{max:p.fps}}
@@ -162,7 +165,7 @@ export async function shareScreen(preset,{codec,audio}){
   audio:audio?{echoCancellation:false,noiseSuppression:false,autoGainControl:false,restrictOwnAudio:true,channelCount:{ideal:2},sampleRate:{ideal:48000}}:false})
  // Some browsers apply these limits only after capture begins.
  await stream.getVideoTracks()[0].applyConstraints(size).catch(()=>{})
- await start('screen',stream,{...p,codec:p.codec??codec,audio:audio||48000})
+ await start('screen',stream,{...p,codec:p.codec??codec,audio:audio||48000,adapt})
 }
 export async function shareCamera(){
  if(voice.camera)return stopStream('camera')
@@ -182,9 +185,20 @@ async function measure(){
   if(!i.pc||i.pc.connectionState!=='connected')continue
   const stats=await i.pc.getStats().catch(()=>null);if(!stats)continue
   const v=[...stats.values()].find(r=>r.type==='inbound-rtp'&&r.kind==='video');if(!v)continue
+  // Tell the sender when this computer drops frames it already received.
+  const seen=(v.framesDecoded??0)+(v.framesDropped??0),lost=v.framesDropped??0,was=i.dropped;i.dropped={seen,lost}
+  if(was&&seen-was.seen>10&&!document.hidden){const slow=(lost-was.lost)/(seen-was.seen)>.25;i.drops=slow?(i.drops??0)+1:0;if((i.drops>=2)!==!!i.slow){i.slow=i.drops>=2;signal(i.peer,{kind:i.kind,sid:i.sid,slow:i.slow})}}
   const bytes=[...stats.values()].filter(r=>r.type==='inbound-rtp').reduce((a,r)=>a+(r.bytesReceived||0),0),old=i.last
   i.last={bytes,at:v.timestamp}
   i.stats={width:v.frameWidth,height:v.frameHeight,fps:v.framesPerSecond,codec:stats.get(v.codecId)?.mimeType?.split('/')[1],kbps:old&&v.timestamp>old.at?Math.round((bytes-old.bytes)*8/(v.timestamp-old.at)):undefined,route:selectedRoute(stats)}
+ }
+ for(const o of outs.values()){
+  if(!o.adapt||o.pc.connectionState!=='connected')continue
+  const stats=await o.pc.getStats().catch(()=>null),rows=[...stats?.values()??[]],v=rows.find(r=>r.type==='outbound-rtp'&&r.kind==='video'),pair=rows.find(r=>r.type==='candidate-pair'&&r.nominated)
+  if(!v)continue
+  const source=voice[[...outs].find(e=>e[1]===o)?.[0].split(':')[1]],old=o.frames;o.frames={n:v.framesEncoded,at:v.timestamp}
+  if(!old||!source||v.timestamp<=old.at)continue
+  if(o.adapt.update({fps:(v.framesEncoded-old.n)*1000/(v.timestamp-old.at),target:source.settings.fps,reason:v.qualityLimitationReason,available:pair?.availableOutgoingBitrate,bitrate:source.settings.bitrate,slow:o.slow}))await o.resize?.()
  }
  let sent=0,at
  for(const l of [...mesh.values(),...outs.values()]){const stats=await l.pc.getStats().catch(()=>null);for(const r of stats?.values()??[])if(r.type==='outbound-rtp'){sent+=(r.bytesSent||0)-(l.seen?.get(r.id)??0);(l.seen??=new Map()).set(r.id,r.bytesSent||0);at=r.timestamp}}
