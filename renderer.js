@@ -196,11 +196,11 @@ export function renderer(v,c,mode,split,label,filter={value:'Fast'},gpuFactory,m
   mode.onchange()
  }
  split.onchange=refresh
- document.addEventListener('visibilitychange',()=>{reset();cancel();refresh()})
- new ResizeObserver(([entry])=>{
+ const seen=()=>{reset();cancel();refresh()},sizes=new ResizeObserver(([entry])=>{
   boxW=entry.contentRect.width;boxH=entry.contentRect.height
   if(mode.value==='Auto')refresh()
- }).observe(stage)
+ })
+ document.addEventListener('visibilitychange',seen);sizes.observe(stage)
  function draw(now,metadata){
   callback=null
   if(failed||document.hidden||mode.value==='Native')return
@@ -273,4 +273,9 @@ export function renderer(v,c,mode,split,label,filter={value:'Fast'},gpuFactory,m
   }catch(e){console.warn(e);fallback()}
  }
  if(v.requestVideoFrameCallback)schedule();else fallback()
+ // For pages that show many videos over time. Browsers allow only a few WebGL contexts at once.
+ return {refresh,stop(){
+  failed=true;cancel();sizes.disconnect();document.removeEventListener('visibilitychange',seen)
+  c.onwebglcontextlost=null;gl?.getExtension('WEBGL_lose_context')?.loseContext()
+ }}
 }

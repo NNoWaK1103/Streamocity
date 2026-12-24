@@ -81,6 +81,7 @@ Voice, cameras and screens go directly between people, so the server carries onl
 - A screen is sent only to people who press **Watch**. Upload grows with each viewer.
 - Quality presets, sender limits and codec selection are shared with OpenStream. **Game** and **Full HD** are new and have not been measured for quality.
 - When a viewer's connection or computer cannot keep up, only that viewer's picture gets smaller, and it grows back when things improve. `npm run adapt:chat 350` measured this once with a demanding moving scene over a 350 kbps link shared with voice: a fixed 480p picture managed 0.6 frames per second, and adapting gave 427×240 at 17. The browser's own scaling gave 318×180 at 17. At 200 kbps none of them were watchable.
+- Viewers can choose **Picture options** on a stream. **Cleaner** and **Sharper** are OpenStream's display filters, run on the viewer's graphics card when the picture is enlarged. They add no upload. They are sharpening filters, not AI, and cannot restore detail that was never sent. **Original** is the default and leaves room for driver upscalers such as RTX video enhancement.
 - Open UDP port 3478 for calls between networks. Networks that block direct connections also need a TURN server.
 - People in a call can learn each other's IP addresses, as with any direct connection.
 
