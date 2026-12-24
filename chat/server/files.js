@@ -74,6 +74,13 @@ export function files(ctx,{dir,maxFile=25*1024*1024,quota=2*1024*1024*1024}){
    try{db.tx(()=>{free();save(f,info.user,'emoji',name,null,null,null);db.run('insert into emojis values(?,?,?,?)',db.id(),sid,name,f.id)})}catch(e){erase([f]);throw e}
    perms.clear();ctx.joined(sid);reply(res,201,{});return true
   }
+  if(req.method==='POST'&&(m=/^\/api\/servers\/(\d{1,16})\/sounds$/.exec(p))){
+   need(info.user,401,'Sign in to continue');const sid=+m[1],name=clean(req.headers['x-file-name']).slice(0,32);perms.needServer(info.user,sid,P.MANAGE_SERVER);limits.take('emoji:'+info.user,30,600)
+   const free=()=>need(db.get('select count(*) n from sounds where server_id=?',sid).n<48,400,'A server can have at most 48 sounds')
+   free();const f=await receive(req,info.user,1048576)
+   try{need(/^audio\/|^video\/webm$/.test(f.type),400,'Choose an MP3, WAV, OGG, M4A or WebM sound');db.tx(()=>{free();save(f,info.user,'sound',name,null,null,null);db.run('insert into sounds values(?,?,?,?)',db.id(),sid,name,f.id)})}catch(e){erase([f]);throw e}
+   perms.clear();ctx.joined(sid);reply(res,201,{});return true
+  }
   if(['GET','HEAD'].includes(req.method)&&(m=/^\/api\/files\/([\w-]{24})$/.exec(p))){
    need(info.user,401,'Sign in to continue')
    const f=db.get('select * from files where id=?',m[1])
@@ -92,7 +99,7 @@ export function files(ctx,{dir,maxFile=25*1024*1024,quota=2*1024*1024*1024}){
    return true
   }
  })
- ctx.extend.push((_,out)=>{for(const s of out.servers)s.emojis=perms.memo('emojis'+s.id,()=>db.all('select name,file_id file from emojis where server_id=? order by name',s.id));return {}})
+ ctx.extend.push((_,out)=>{for(const s of out.servers)s.emojis=perms.memo('emojis'+s.id,()=>db.all('select name,file_id file from emojis where server_id=? order by name',s.id));for(const s of out.servers)s.sounds=perms.memo('sounds'+s.id,()=>db.all('select id,name,file_id file from sounds where server_id=? order by name,id',s.id));return {}})
  // --- Attachments belong to one message in the channel they were uploaded to
  ctx.beforePost.push((user,channel,body,bits)=>{
   if(body.files===undefined)return
@@ -112,10 +119,15 @@ export function files(ctx,{dir,maxFile=25*1024*1024,quota=2*1024*1024*1024}){
   const e=db.get('select * from emojis where server_id=? and name=?',p.server,p.emoji);need(e,404,'Emoji not found')
   db.run('delete from emojis where id=?',e.id);drop('id=?',e.file_id);perms.clear();ctx.joined(p.server);return {body:{}}
  })
+ ctx.route('DELETE','/servers/:server/sounds/:sound',({user,p})=>{
+  perms.needServer(user,p.server,P.MANAGE_SERVER)
+  const x=db.get('select * from sounds where server_id=? and id=?',p.server,Number(p.sound)||0);need(x,404,'Sound not found')
+  db.run('delete from sounds where id=?',x.id);drop('id=?',x.file_id);perms.clear();ctx.joined(p.server);return {body:{}}
+ })
  const drop=(where,...a)=>{const old=db.all('select id from files where '+where,...a);db.run('delete from files where '+where,...a);erase(old)}
  ctx.onMessageDelete.push(id=>drop('message_id=?',id))
  ctx.onChannelDelete.push(id=>drop('channel_id=?',id))
- ctx.onServerDelete.push(id=>{drop('channel_id in(select id from channels where server_id=?)',id);drop('id=(select icon from servers where id=?)',id);drop('id in(select file_id from emojis where server_id=?)',id)})
+ ctx.onServerDelete.push(id=>{drop('channel_id in(select id from channels where server_id=?)',id);drop('id=(select icon from servers where id=?)',id);drop('id in(select file_id from emojis where server_id=?)',id);drop('id in(select file_id from sounds where server_id=?)',id)})
  const tidy=()=>drop("kind='attachment' and message_id is null and created<?",Date.now()-86400000)
  tidy();const timer=setInterval(tidy,3600000);timer.unref()
  return {close:()=>clearInterval(timer)}

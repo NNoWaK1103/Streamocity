@@ -3926,6 +3926,8 @@ create table totp(user_id integer primary key references users on delete cascade
 create table recovery(user_id integer not null references users on delete cascade,hash text not null,primary key(user_id,hash)) without rowid;
 `, `
 create table webhooks(user_id integer primary key references users,channel_id integer not null references channels on delete cascade,created_by integer not null references users,hash text not null,used integer not null);create index webhooks_channel on webhooks(channel_id);
+`, `
+create table sounds(id integer primary key,server_id integer not null references servers on delete cascade,name text not null,file_id text not null);create index sounds_server on sounds(server_id);
 `];
 function open(path) {
   const db = new import_node_sqlite.DatabaseSync(path);
@@ -4790,6 +4792,14 @@ function voice(ctx, { ice = [], turn, limit = 10 } = {}) {
     "party:stop"(c) {
       if (c.voice && parties.delete(c.voice.channel)) toRoom(c.voice.channel, "party", { party: null, now: Date.now() });
     },
+    // Only the name of a sound travels. Each person plays their own copy.
+    "sound:play"(c, d) {
+      if (!c.voice || !Number.isSafeInteger(d.sound) || !(perms.channel(c.user, c.voice.channel) & P.CONNECT) || Date.now() - (c.sounded ?? 0) < 1e3) return;
+      const x = db.get("select s.name,s.file_id file from sounds s join channels c on c.server_id=s.server_id where s.id=? and c.id=?", d.sound, c.voice.channel);
+      if (!x) return;
+      c.sounded = Date.now();
+      toRoom(c.voice.channel, "sound", { ...x, user: c.user });
+    },
     "voice:state"(c, d) {
       if (!c.voice) return;
       flags(c.voice, d, perms.channel(c.user, c.voice.channel));
@@ -4967,6 +4977,30 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
       reply2(res, 201, {});
       return true;
     }
+    if (req.method === "POST" && (m = /^\/api\/servers\/(\d{1,16})\/sounds$/.exec(p))) {
+      need(info.user, 401, "Sign in to continue");
+      const sid = +m[1], name = clean(req.headers["x-file-name"]).slice(0, 32);
+      perms.needServer(info.user, sid, P.MANAGE_SERVER);
+      limits.take("emoji:" + info.user, 30, 600);
+      const free = () => need(db.get("select count(*) n from sounds where server_id=?", sid).n < 48, 400, "A server can have at most 48 sounds");
+      free();
+      const f = await receive(req, info.user, 1048576);
+      try {
+        need(/^audio\/|^video\/webm$/.test(f.type), 400, "Choose an MP3, WAV, OGG, M4A or WebM sound");
+        db.tx(() => {
+          free();
+          save(f, info.user, "sound", name, null, null, null);
+          db.run("insert into sounds values(?,?,?,?)", db.id(), sid, name, f.id);
+        });
+      } catch (e) {
+        erase([f]);
+        throw e;
+      }
+      perms.clear();
+      ctx.joined(sid);
+      reply2(res, 201, {});
+      return true;
+    }
     if (["GET", "HEAD"].includes(req.method) && (m = /^\/api\/files\/([\w-]{24})$/.exec(p))) {
       need(info.user, 401, "Sign in to continue");
       const f = db.get("select * from files where id=?", m[1]);
@@ -5002,6 +5036,7 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
   });
   ctx.extend.push((_, out) => {
     for (const s of out.servers) s.emojis = perms.memo("emojis" + s.id, () => db.all("select name,file_id file from emojis where server_id=? order by name", s.id));
+    for (const s of out.servers) s.sounds = perms.memo("sounds" + s.id, () => db.all("select id,name,file_id file from sounds where server_id=? order by name,id", s.id));
     return {};
   });
   ctx.beforePost.push((user, channel, body, bits) => {
@@ -5032,6 +5067,16 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
     ctx.joined(p.server);
     return { body: {} };
   });
+  ctx.route("DELETE", "/servers/:server/sounds/:sound", ({ user, p }) => {
+    perms.needServer(user, p.server, P.MANAGE_SERVER);
+    const x = db.get("select * from sounds where server_id=? and id=?", p.server, Number(p.sound) || 0);
+    need(x, 404, "Sound not found");
+    db.run("delete from sounds where id=?", x.id);
+    drop("id=?", x.file_id);
+    perms.clear();
+    ctx.joined(p.server);
+    return { body: {} };
+  });
   const drop = (where, ...a) => {
     const old = db.all("select id from files where " + where, ...a);
     db.run("delete from files where " + where, ...a);
@@ -5043,6 +5088,7 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
     drop("channel_id in(select id from channels where server_id=?)", id);
     drop("id=(select icon from servers where id=?)", id);
     drop("id in(select file_id from emojis where server_id=?)", id);
+    drop("id in(select file_id from sounds where server_id=?)", id);
   });
   const tidy = () => drop("kind='attachment' and message_id is null and created<?", Date.now() - 864e5);
   tidy();
