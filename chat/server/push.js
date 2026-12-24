@@ -53,7 +53,7 @@ export function push(ctx,{contact,allow,log=console.error}={}){
   for(const u of people){
    if(u===m.author||ignores(u,m.author))continue
    const level=ctx.levelOf(u,c);if(level==='none'||level==='mentions'&&!targets.includes(u))continue
-   send(u,{title:c.server_id?`${names(m.author,c.server_id)} in #${c.name}`:names(m.author),body:clip(m.content)||'Sent a file',channel:c.id})
+   send(u,{title:c.server_id?`${names(m.author,c.server_id)} in #${c.name}`:names(m.author),body:clip(m),channel:c.id})
   }
  })
  ctx.onRing=(channel,from)=>{

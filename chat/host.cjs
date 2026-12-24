@@ -3933,6 +3933,14 @@ alter table members add column nick text;
 `, `
 create table saved(user_id integer not null references users on delete cascade,message_id integer not null references messages on delete cascade,created integer not null,primary key(user_id,message_id)) without rowid;
 create index saved_message on saved(message_id);
+`, `
+create table keys(user_id integer not null references users on delete cascade,fingerprint text not null,public text not null,vault text not null,current integer not null,created integer not null,primary key(user_id,fingerprint)) without rowid;
+alter table messages add column sealed integer not null default 0;
+drop trigger messages_fts_add;drop trigger messages_fts_remove;drop trigger messages_fts_edit;
+create trigger messages_fts_add after insert on messages when new.sealed=0 begin insert into messages_fts(rowid,content) values(new.id,new.content);end;
+create trigger messages_fts_remove after delete on messages when old.sealed=0 begin insert into messages_fts(messages_fts,rowid,content) values('delete',old.id,old.content);end;
+create trigger messages_fts_forget after update of content on messages when old.sealed=0 begin insert into messages_fts(messages_fts,rowid,content) values('delete',old.id,old.content);end;
+create trigger messages_fts_edit after update of content on messages when new.sealed=0 begin insert into messages_fts(rowid,content) values(new.id,new.content);end;
 `];
 function open(path) {
   const db = new import_node_sqlite.DatabaseSync(path);
@@ -3974,6 +3982,11 @@ function open(path) {
     db.close();
     throw Error("This database was created by a newer version of the app");
   }
+  if (version === 13 && api.get("select 1 from sqlite_master where name='keys'")) api.tx(() => {
+    db.exec(migrations[12]);
+    db.exec(migrations[13]);
+    db.exec("pragma user_version=" + (version = 15));
+  });
   for (; version < migrations.length; version++) api.tx(() => {
     db.exec(migrations[version]);
     db.exec("pragma user_version=" + (version + 1));
@@ -4297,6 +4310,51 @@ function gateway({ db, perms, snapshot, onMessage, onOffline, beforeSync, every 
 
 // chat/server/api.js
 var import_node_crypto2 = require("node:crypto");
+
+// chat/server/keys.js
+var MAX = 4e4;
+var isPrivate = (kind) => kind === "dm" || kind === "group";
+function sealed(value) {
+  need(typeof value === "string", 400, "Direct messages are end-to-end encrypted now. Reload the app to update it.");
+  need(value.length >= 64 && value.length <= MAX && /^[\w-]+$/.test(value) && [193, 132, 133].includes(Buffer.from(value.slice(0, 4), "base64url")[0]), 400, "That message is not encrypted correctly");
+  return value;
+}
+function keys(ctx) {
+  const { db, route, limits, auth: auth2 } = ctx;
+  const current = (user) => db.get("select fingerprint,public,vault from keys where user_id=? and current=1", user);
+  ctx.extend.push((user, out) => {
+    const people = [...new Set(out.channels.filter((c) => !c.server).flatMap((c) => c.recipients))];
+    return { key: current(user)?.fingerprint ?? null, keys: Object.fromEntries(db.all("select user_id,fingerprint from keys where current=1 and user_id in(select value from json_each(?))", JSON.stringify(people)).map((k) => [k.user_id, k.fingerprint])) };
+  });
+  route("GET", "/me/key", ({ user }) => {
+    const k = current(user);
+    need(k, 404, "No key yet");
+    return { body: k };
+  });
+  route("PUT", "/me/key", async ({ user, body }) => {
+    limits.take("key:" + user, 10, 3600);
+    const { fingerprint, vault } = body, open3 = body.public;
+    need(typeof fingerprint === "string" && /^([0-9a-f]{40}|[0-9a-f]{64})$/.test(fingerprint) && [open3, vault].every((v) => typeof v === "string" && v.length >= 64 && v.length <= 8192 && /^[\w-]+$/.test(v)), 400, "That key is not valid");
+    const free = () => need(!current(user), 409, "This account already has a key");
+    if (body.replace === true) {
+      limits.take("password:" + user, 5, 300);
+      await auth2.confirm(user, body.password);
+    } else free();
+    db.tx(() => {
+      if (body.replace !== true) free();
+      db.run("update keys set current=0,vault='' where user_id=?", user);
+      db.run("insert into keys values(?,?,?,?,1,?) on conflict do update set current=1,vault=excluded.vault", user, fingerprint, open3, vault, Date.now());
+    });
+    ctx.gateway.resync([user, ...db.all("select distinct b.user_id id from recipients a join recipients b on a.channel_id=b.channel_id where a.user_id=?", user).map((r) => r.id)]);
+    return { body: {} };
+  });
+  route("GET", "/users/:user/keys", ({ user, p }) => {
+    limits.take("keys:" + user, 300, 60);
+    return { body: { keys: db.all("select fingerprint,public,current from keys where user_id=? order by created desc limit 20", p.user).map((k) => ({ ...k, current: !!k.current })) } };
+  });
+}
+
+// chat/server/api.js
 var publicUser = "id,username,display,bio,color,avatar,note,case when status='invisible' then 'online' else status end status,case when username like 'hook:%' then 1 end bot";
 function build({ db, perms, auth: auth2, limits, config }) {
   const routes = [];
@@ -4327,6 +4385,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
     return out;
   }
   ctx.extend = [];
+  const shown = (r) => r.sealed ? { content: "", sealed: r.content } : { content: r.content };
   function hydrate(rows, viewer) {
     if (!rows.length) return [];
     const ids = rows.map((r) => r.id), reactions = /* @__PURE__ */ new Map();
@@ -4335,19 +4394,19 @@ function build({ db, perms, auth: auth2, limits, config }) {
       reactions.get(r.message_id).push({ emoji: r.emoji, count: r.count, mine: !!r.mine });
     }
     const replies = [...new Set(rows.map((r) => r.reply_to).filter(Boolean))];
-    const quoted = new Map(replies.length ? db.all(`select id,channel_id,author_id author,substr(content,1,200) content from messages where id in(${marks(replies.length)})`, ...replies).map((r) => [r.id, r]) : []);
+    const quoted = new Map(replies.length ? db.all(`select id,channel_id,author_id author,case when sealed then content else substr(content,1,200) end content,sealed from messages where id in(${marks(replies.length)})`, ...replies).map((r) => [r.id, r]) : []);
     const out = rows.map((r) => {
       const q = quoted.get(r.reply_to);
       return {
         id: r.id,
         channel: r.channel_id,
         author: r.author_id,
-        content: r.content,
+        ...shown(r),
         time: db.time(r.id),
         edited: r.edited ?? void 0,
         pinned: !!r.pinned || void 0,
         reactions: reactions.get(r.id) ?? [],
-        reply: r.reply_to ? { id: r.reply_to, author: q?.author, content: q?.content } : void 0
+        reply: r.reply_to ? { id: r.reply_to, author: q?.author, ...q ? shown(q) : {} } : void 0
       };
     });
     for (const f of ctx.decorate) f(out, viewer);
@@ -4381,13 +4440,15 @@ function build({ db, perms, auth: auth2, limits, config }) {
     const dup = nonce && db.get("select * from messages where channel_id=? and author_id=? and nonce=? and id>?", channel, user, nonce, db.id() - 6e5 * 4096);
     if (dup) return hydrate([dup], user)[0];
     for (const f of ctx.beforePost) f(user, channel, body, bits);
-    const content = text(body.content ?? "", "Message", { min: body.files?.length ? 0 : 1, max: 4e3 });
+    const secret = isPrivate(c.kind);
+    need(secret || body.sealed === void 0, 400, "Only direct messages are encrypted");
+    const content = secret ? sealed(body.sealed) : text(body.content ?? "", "Message", { min: body.files?.length ? 0 : 1, max: 4e3 });
     if (body.reply !== void 0) need(message(int(body.reply, "Reply"))?.channel_id === channel, 400, "That message is no longer here");
     const slow = db.get("select coalesce(p.slow,c.slow) n from channels c left join channels p on c.thread_of is not null and p.id=c.parent_id where c.id=?", channel).n;
     if (slow && !(bits & (P.MANAGE_MESSAGES | P.MANAGE_CHANNELS))) limits.take(`slow:${user}:${channel}`, 1, slow, (n) => `Slow mode is on. Wait ${n < 60 ? n + (n === 1 ? " second" : " seconds") : Math.ceil(n / 60) + (n <= 60 ? " minute" : " minutes")}.`);
     const id = db.id(), targets = body.forward === void 0 ? mentioned(content, channel, user) : [];
     db.tx(() => {
-      db.run("insert into messages(id,channel_id,author_id,content,reply_to,nonce) values(?,?,?,?,?,?)", id, channel, user, content, body.reply ?? null, nonce);
+      db.run("insert into messages(id,channel_id,author_id,content,sealed,reply_to,nonce) values(?,?,?,?,?,?,?)", id, channel, user, content, +secret, body.reply ?? null, nonce);
       for (const t of targets) db.run("insert into mentions(message_id,user_id,channel_id) values(?,?,?)", id, t, channel);
       db.run("update channels set last_message=? where id=?", id, channel);
       db.run("insert into reads values(?,?,?) on conflict do update set message_id=excluded.message_id", user, channel, id);
@@ -4622,9 +4683,10 @@ function build({ db, perms, auth: auth2, limits, config }) {
     need(m.author_id === user, 403, "You can only edit your own messages");
     need(!db.get("select 1 from polls where message_id=?", m.id), 400, "A poll cannot be edited, because people may have voted");
     need(!db.get("select 1 from forwards where message_id=?", m.id), 400, "A forwarded message cannot be edited");
-    db.run("update messages set content=?,edited=? where id=?", text(body.content, "Message", { max: 4e3 }), Date.now(), m.id);
+    const secret = isPrivate(db.get("select kind from channels where id=?", m.channel_id).kind);
+    db.run("update messages set content=?,sealed=?,edited=? where id=?", secret ? sealed(body.sealed) : text(body.content, "Message", { max: 4e3 }), +secret, Date.now(), m.id);
     const now = message(m.id);
-    ctx.gateway.toChannel(m.channel_id, "edit", { id: m.id, channel: m.channel_id, content: now.content, edited: now.edited });
+    ctx.gateway.toChannel(m.channel_id, "edit", { id: m.id, channel: m.channel_id, ...shown(now), edited: now.edited });
     return { body: {} };
   });
   route("DELETE", "/messages/:message", ({ user, p }) => {
@@ -4849,8 +4911,10 @@ var import_node_events = require("node:events");
 var import_node_crypto4 = require("node:crypto");
 var import_node_path = require("node:path");
 var import_promises2 = require("node:stream/promises");
-function sniff(b) {
-  const at = (s, i = 0) => b.toString("latin1", i, i + s.length) === s;
+
+// chat/server/sniff.js
+function sniff(head) {
+  const at = (s, i = 0) => head.startsWith(s, i);
   if (at("\x89PNG\r\n\n")) return "image/png";
   if (at("\xFF\xD8\xFF")) return "image/jpeg";
   if (at("GIF87a") || at("GIF89a")) return "image/gif";
@@ -4859,9 +4923,12 @@ function sniff(b) {
   if (at("ftyp", 4)) return at("M4A", 8) ? "audio/mp4" : "video/mp4";
   if (at("E\xDF\xA3")) return "video/webm";
   if (at("OggS")) return "audio/ogg";
-  if (at("ID3") || b[0] === 255 && (b[1] & 230) === 226) return "audio/mpeg";
+  if (at("ID3") || head.charCodeAt(0) === 255 && (head.charCodeAt(1) & 230) === 226) return "audio/mpeg";
   return "application/octet-stream";
 }
+
+// chat/server/files.js
+var sniff2 = (b) => sniff(b.toString("latin1", 0, 16));
 function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 * 1024, idle = 3e4 }) {
   const { db, perms, limits } = ctx, path = (id) => (0, import_node_path.join)(dir, id), busy = /* @__PURE__ */ new Map();
   (0, import_node_fs.mkdirSync)(dir, { recursive: true, mode: 448 });
@@ -4899,7 +4966,7 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
       }, (0, import_node_fs.createWriteStream)(part2, { mode: 384 }));
       need(size === claimed, 400, "The upload was interrupted");
       await (0, import_promises.rename)(part2, path(id));
-      return { id, size, type: sniff(head) };
+      return { id, size, type: sniff2(head) };
     } catch (e) {
       await (0, import_promises.unlink)(part2).catch(() => {
       });
@@ -4910,6 +4977,7 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
       n ? busy.set(user, n) : busy.delete(user);
     }
   }
+  const hush = (channel, f) => isPrivate(db.get("select kind from channels where id=?", channel)?.kind) ? { ...f, name: "file", type: "application/octet-stream", w: null, h: null } : f;
   const save = (f, user, kind, name, channel, w, h) => db.run("insert into files(id,user_id,kind,channel_id,name,type,size,width,height,created) values(?,?,?,?,?,?,?,?,?,?)", f.id, user, kind, channel, name, f.type, f.size, w, h, Date.now());
   const side = (v) => {
     const n = Number(v);
@@ -4998,13 +5066,14 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
         const f = await (0, import_promises.open)(path(id + ".part")), head = Buffer.alloc(16);
         let type;
         try {
-          type = sniff(head.subarray(0, (await f.read(head, 0, 16, 0)).bytesRead));
+          type = sniff2(head.subarray(0, (await f.read(head, 0, 16, 0)).bytesRead));
         } finally {
           await f.close();
         }
         await (0, import_promises.rename)(path(id + ".part"), path(id));
-        save({ id, size: u.size, type }, user, "attachment", u.name, u.channel, u.w, u.h);
-        u.file = { id, name: u.name, type, size: u.size, width: u.w, height: u.h };
+        const kept = hush(u.channel, { name: u.name, type, w: u.w, h: u.h });
+        save({ id, size: u.size, type: kept.type }, user, "attachment", kept.name, u.channel, kept.w, kept.h);
+        u.file = { id, name: kept.name, type: kept.type, size: u.size, width: kept.w, height: kept.h };
       }
       return u;
     } finally {
@@ -5030,9 +5099,9 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
       limits.take("upload:" + info.user, 30, 60);
       const channel = +m[1];
       perms.needChannel(info.user, channel, P.VIEW | P.SEND | P.ATTACH);
-      const f = await receive(req, info.user, maxFile), name = clean(req.headers["x-file-name"]), w = side(req.headers["x-width"]), h = side(req.headers["x-height"]);
-      save(f, info.user, "attachment", name, channel, w, h);
-      reply2(res, 201, { file: { id: f.id, name, type: f.type, size: f.size, width: w, height: h } });
+      const got = await receive(req, info.user, maxFile), f = hush(channel, { ...got, name: clean(req.headers["x-file-name"]), w: side(req.headers["x-width"]), h: side(req.headers["x-height"]) });
+      save(f, info.user, "attachment", f.name, channel, f.w, f.h);
+      reply2(res, 201, { file: { id: f.id, name: f.name, type: f.type, size: f.size, width: f.w, height: f.h } });
       return true;
     }
     if (req.method === "PUT" && (m = /^\/api\/uploads\/([\w-]{24})$/.exec(p))) {
@@ -5406,7 +5475,7 @@ function push(ctx, { contact, allow, log = console.error } = {}) {
       if (u === m.author || ignores(u, m.author)) continue;
       const level = ctx.levelOf(u, c);
       if (level === "none" || level === "mentions" && !targets.includes(u)) continue;
-      send(u, { title: c.server_id ? `${names(m.author, c.server_id)} in #${c.name}` : names(m.author), body: clip(m.content) || "Sent a file", channel: c.id });
+      send(u, { title: c.server_id ? `${names(m.author, c.server_id)} in #${c.name}` : names(m.author), body: clip(m), channel: c.id });
     }
   });
   ctx.onRing = (channel, from) => {
@@ -5462,7 +5531,7 @@ function notify(ctx) {
     ctx.gateway.toUsers([user], "notify", all);
     return { body: {} };
   });
-  const names = (id, server) => server && db.get("select nick from members where server_id=? and user_id=?", server, id)?.nick || ctx.getUser(id).display, clip = (s) => [...s.replace(/\|\|[^]*?\|\|/g, "[spoiler]")].slice(0, 180).join("");
+  const names = (id, server) => server && db.get("select nick from members where server_id=? and user_id=?", server, id)?.nick || ctx.getUser(id).display, clip = (m) => m.sealed ? "New message" : [...m.content.replace(/\|\|[^]*?\|\|/g, "[spoiler]")].slice(0, 180).join("") || "Sent a file";
   ctx.words = { names, clip };
   route("GET", "/waiting", ({ user, query }) => {
     limits.take("waiting:" + user, 20, 60);
@@ -5474,11 +5543,11 @@ function notify(ctx) {
       if (items.length === 10) break;
       const level = ctx.levelOf(user, c);
       if (level === "none" || !(perms.channel(user, c.id) & 1)) continue;
-      const pinged = level === "mentions" || c.thread_of && !c.seen, list = db.all(`select m.author_id author,m.content from messages m where m.channel_id=?1 and m.id>?2 and m.author_id<>?3 and m.author_id not in(select other_id from relations where user_id=?3 and kind='block')
+      const pinged = level === "mentions" || c.thread_of && !c.seen, list = db.all(`select m.author_id author,m.content,m.sealed from messages m where m.channel_id=?1 and m.id>?2 and m.author_id<>?3 and m.author_id not in(select other_id from relations where user_id=?3 and kind='block')
     ${pinged ? "and exists(select 1 from mentions x where x.message_id=m.id and x.user_id=?3)" : ""} order by m.id desc limit 21`, c.id, Math.max(after, c.seen ?? 0), user);
       if (!list.length) continue;
       const [m] = list, more = list.length - 1;
-      items.push({ channel: c.id, title: c.server_id ? `${names(m.author, c.server_id)} in #${c.name}` : names(m.author), body: (clip(m.content) || "Sent a file") + (more ? ` (and ${more > 19 ? "more than 19" : more} more)` : "") });
+      items.push({ channel: c.id, title: c.server_id ? `${names(m.author, c.server_id)} in #${c.name}` : names(m.author), body: clip(m) + (more ? ` (and ${more > 19 ? "more than 19" : more} more)` : "") });
     }
     return { body: { at, items } };
   });
@@ -5756,9 +5825,10 @@ function events(ctx) {
     return { body: {} };
   });
   ctx.onLeave.push((user, server) => server && db.run("delete from going where user_id=? and event_id in(select id from events where server_id=?)", user, server));
-  ctx.beforePost.push((user, _, body) => {
+  ctx.beforePost.push((user, channel, body) => {
     if (body.forward === void 0) return;
     const m = ctx.visibleMessage(user, int(body.forward, "Message"));
+    need(!m.sealed && !isPrivate(db.get("select kind from channels where id=?", channel).kind), 400, "Direct messages are encrypted and cannot be forwarded this way");
     need(m.content && !db.get("select 1 from polls where message_id=?", m.id), 400, "Only messages with text can be forwarded");
     need(!body.files?.length && body.poll === void 0 && body.reply === void 0, 400, "Send that separately");
     body.content = m.content;
@@ -5787,7 +5857,8 @@ function polls(ctx) {
     need(Array.isArray(options) && options.length >= 2 && options.length <= 10, 400, "A poll needs 2 to 10 options");
     const clean = options.map((o) => text(o, "Option", { max: 100 }));
     need(new Set(clean.map((o) => o.toLowerCase())).size === clean.length, 400, "Every option must be different");
-    text(body.content ?? "", "Question", { max: 300 });
+    if (isPrivate(db.get("select kind from channels where id=?", channel).kind)) need(clean.every((o, i) => o === String(i + 1)), 400, "Poll options in a direct message must be encrypted");
+    else text(body.content ?? "", "Question", { max: 300 });
     body.poll = { options: clean, multi: multi === true, hours: int(hours ?? 24, "Length", { min: 1, max: 720 }) };
   });
   ctx.onPost.push((_, __, id, body) => {
@@ -6195,7 +6266,7 @@ function social(ctx) {
     need(!db.get("select 1 from servers where owner_id=?", user), 400, "Delete the servers you own first, or hand them to someone else");
     const near = ctx.gateway.peersOf(user), old = db.all("select id from files where user_id=? and (kind='avatar' or kind='attachment' and message_id is null)", user);
     db.tx(() => {
-      for (const t of ["sessions", "members", "recipients", "reads", "mentions", "reactions", "notify", "votes", "going", "totp", "recovery", "saved"]) db.run(`delete from ${t} where user_id=?`, user);
+      for (const t of ["sessions", "members", "recipients", "reads", "mentions", "reactions", "notify", "votes", "going", "totp", "recovery", "saved", "keys"]) db.run(`delete from ${t} where user_id=?`, user);
       db.run("delete from relations where user_id=?1 or other_id=?1", user);
       db.run("delete from invites where creator_id=?", user);
       for (const f of old) db.run("delete from files where id=?", f.id);
@@ -6233,6 +6304,7 @@ function createApp({ beat, patience = { request: 6e4, upload: 3e4 }, database = 
   events(ctx);
   account(ctx);
   webhooks(ctx);
+  keys(ctx);
   notify(ctx);
   const pushes = push(ctx, { log, ...pushOptions });
   const files2 = /* @__PURE__ */ new Map();

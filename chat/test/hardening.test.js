@@ -4,11 +4,11 @@ import {execFileSync} from 'node:child_process'
 import {mkdtempSync,rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {start} from './helpers.js'
+import {scrambled,start} from './helpers.js'
 import {P} from '../server/perms.js'
 const run=(name,fn,options)=>test(name,async()=>{const s=await start(options);try{await fn(s);assert.deepEqual(s.errors,[])}finally{await s.stop()}})
 run('a block stops edits, reactions and calls',async s=>{
- const w=await s.world(),a=await s.user('ann',w.code),b=await s.user('bob',w.code),dm=(await a.call('POST','/dms',{users:[b.id]})).body.id,m=(await a.call('POST',`/channels/${dm}/messages`,{content:'hi'})).body.message
+ const w=await s.world(),a=await s.user('ann',w.code),b=await s.user('bob',w.code),dm=(await a.call('POST','/dms',{users:[b.id]})).body.id,m=(await a.call('POST',`/channels/${dm}/messages`,{sealed:scrambled()})).body.message
  const live=await a.socket(),other=await b.socket();await live.next('ready');await other.next('ready')
  live.ws.send(JSON.stringify({type:'voice:join',data:{channel:dm}}));await live.next('voice:ready')
  await b.call('PUT','/blocks/'+a.id,{});await live.next('voice:left')

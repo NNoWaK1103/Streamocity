@@ -70,3 +70,5 @@ dialog{padding:0;border:1px solid var(--line);border-radius:14px;background:var(
 .qr{display:block;width:200px;margin:.5rem auto;border-radius:8px}.codes{columns:2;padding:.8rem;background:var(--raise);border-radius:8px;user-select:all;line-height:1.8}.key{user-select:all;overflow-wrap:anywhere}
 .bot{font-style:normal;font-size:.7rem;padding:.05rem .35rem;border-radius:5px;background:var(--hover);color:var(--text)}.made{display:grid;gap:.5rem;padding:.8rem;background:var(--raise);border-radius:8px;margin-bottom:1rem}
 .board{display:grid;grid-template-columns:repeat(auto-fill,minmax(8rem,1fr));gap:.5rem;justify-self:stretch;align-self:stretch}.board button{overflow:hidden;text-overflow:ellipsis}.heard{align-self:center;color:var(--dim)}
+.stop{display:flex;gap:.7rem;align-items:flex-start;margin:.4rem 0;padding:.7rem .9rem;background:var(--raise);border:1px solid var(--line);border-radius:10px}.columns .talk>.stop{margin:.4rem 1rem 1rem}.stop p{margin:0 0 .5rem}.stop .icon{flex:none;margin-top:.15rem}
+.warned{color:var(--gold)}.good{color:var(--accent)}.safety{columns:1;text-align:center;font-size:1.1rem;letter-spacing:.05em}.unlock .file{overflow:hidden}

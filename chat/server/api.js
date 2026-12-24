@@ -1,5 +1,6 @@
 import {createHash,randomBytes,timingSafeEqual} from 'node:crypto'
 import {need,text,int,Fail} from './errors.js'
+import {isPrivate,sealed} from './keys.js'
 import {P,ALL,DEFAULT} from './perms.js'
 import {username,passwordRule,hashPassword} from './auth.js'
 export const publicUser="id,username,display,bio,color,avatar,note,case when status='invisible' then 'online' else status end status,case when username like 'hook:%' then 1 end bot"
@@ -30,6 +31,7 @@ export function build({db,perms,auth,limits,config}){
  ctx.extend=[]
 
  // --- Messages
+ const shown=r=>r.sealed?{content:'',sealed:r.content}:{content:r.content}
  function hydrate(rows,viewer){
   if(!rows.length)return []
   const ids=rows.map(r=>r.id),reactions=new Map()
@@ -38,11 +40,11 @@ export function build({db,perms,auth,limits,config}){
    reactions.get(r.message_id).push({emoji:r.emoji,count:r.count,mine:!!r.mine})
   }
   const replies=[...new Set(rows.map(r=>r.reply_to).filter(Boolean))]
-  const quoted=new Map(replies.length?db.all(`select id,channel_id,author_id author,substr(content,1,200) content from messages where id in(${marks(replies.length)})`,...replies).map(r=>[r.id,r]):[])
+  const quoted=new Map(replies.length?db.all(`select id,channel_id,author_id author,case when sealed then content else substr(content,1,200) end content,sealed from messages where id in(${marks(replies.length)})`,...replies).map(r=>[r.id,r]):[])
   const out=rows.map(r=>{
    const q=quoted.get(r.reply_to)
-   return {id:r.id,channel:r.channel_id,author:r.author_id,content:r.content,time:db.time(r.id),edited:r.edited??undefined,pinned:!!r.pinned||undefined,
-    reactions:reactions.get(r.id)??[],reply:r.reply_to?{id:r.reply_to,author:q?.author,content:q?.content}:undefined}
+   return {id:r.id,channel:r.channel_id,author:r.author_id,...shown(r),time:db.time(r.id),edited:r.edited??undefined,pinned:!!r.pinned||undefined,
+    reactions:reactions.get(r.id)??[],reply:r.reply_to?{id:r.reply_to,author:q?.author,...(q?shown(q):{})}:undefined}
   })
   for(const f of ctx.decorate)f(out,viewer)
   return out
@@ -75,14 +77,15 @@ export function build({db,perms,auth,limits,config}){
   const dup=nonce&&db.get('select * from messages where channel_id=? and author_id=? and nonce=? and id>?',channel,user,nonce,db.id()-600000*4096)
   if(dup)return hydrate([dup],user)[0]
   for(const f of ctx.beforePost)f(user,channel,body,bits)
-  const content=text(body.content??'','Message',{min:body.files?.length?0:1,max:4000})
+  const secret=isPrivate(c.kind);need(secret||body.sealed===undefined,400,'Only direct messages are encrypted')
+  const content=secret?sealed(body.sealed):text(body.content??'','Message',{min:body.files?.length?0:1,max:4000})
   if(body.reply!==undefined)need(message(int(body.reply,'Reply'))?.channel_id===channel,400,'That message is no longer here')
   // A thread shares the pace of its channel. Moderators are not slowed down.
   const slow=db.get('select coalesce(p.slow,c.slow) n from channels c left join channels p on c.thread_of is not null and p.id=c.parent_id where c.id=?',channel).n
   if(slow&&!(bits&(P.MANAGE_MESSAGES|P.MANAGE_CHANNELS)))limits.take(`slow:${user}:${channel}`,1,slow,n=>`Slow mode is on. Wait ${n<60?n+(n===1?' second':' seconds'):Math.ceil(n/60)+(n<=60?' minute':' minutes')}.`)
   const id=db.id(),targets=body.forward===undefined?mentioned(content,channel,user):[]
   db.tx(()=>{
-   db.run('insert into messages(id,channel_id,author_id,content,reply_to,nonce) values(?,?,?,?,?,?)',id,channel,user,content,body.reply??null,nonce)
+   db.run('insert into messages(id,channel_id,author_id,content,sealed,reply_to,nonce) values(?,?,?,?,?,?,?)',id,channel,user,content,+secret,body.reply??null,nonce)
    for(const t of targets)db.run('insert into mentions(message_id,user_id,channel_id) values(?,?,?)',id,t,channel)
    db.run('update channels set last_message=? where id=?',id,channel)
    db.run('insert into reads values(?,?,?) on conflict do update set message_id=excluded.message_id',user,channel,id)
@@ -286,9 +289,10 @@ export function build({db,perms,auth,limits,config}){
   need(m.author_id===user,403,'You can only edit your own messages')
   need(!db.get('select 1 from polls where message_id=?',m.id),400,'A poll cannot be edited, because people may have voted')
   need(!db.get('select 1 from forwards where message_id=?',m.id),400,'A forwarded message cannot be edited')
-  db.run('update messages set content=?,edited=? where id=?',text(body.content,'Message',{max:4000}),Date.now(),m.id)
+  const secret=isPrivate(db.get('select kind from channels where id=?',m.channel_id).kind)
+  db.run('update messages set content=?,sealed=?,edited=? where id=?',secret?sealed(body.sealed):text(body.content,'Message',{max:4000}),+secret,Date.now(),m.id)
   const now=message(m.id)
-  ctx.gateway.toChannel(m.channel_id,'edit',{id:m.id,channel:m.channel_id,content:now.content,edited:now.edited})
+  ctx.gateway.toChannel(m.channel_id,'edit',{id:m.id,channel:m.channel_id,...shown(now),edited:now.edited})
   return {body:{}}
  })
  route('DELETE','/messages/:message',({user,p})=>{

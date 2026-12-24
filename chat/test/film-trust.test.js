@@ -21,7 +21,7 @@ test('a received film belongs to one account and goes when it signs out',{timeou
  const ann=await s.user('ann',w.code),bob=await s.user('bob',w.code),a=await page(w.owner),b=await page(ann);await play(a,1);await get(a,b);await got(b);assert.deepEqual(await kept(b),[ann.id+':3'])
  // Another account in the same browser, without a sign-out in between.
  await as(b.context(),bob);await b.reload();await join(b);await offer(b).waitFor();await empty(b);assert.equal(await b.locator('.party video').count(),0)
- await get(a,b);await got(b);await b.getByRole('button',{name:'Settings',exact:true}).click();await b.getByRole('tab',{name:'Account'}).click();await b.getByRole('button',{name:'Sign out',exact:true}).click();await b.getByRole('heading',{name:'Welcome back'}).waitFor();await empty(b);assert.equal(await b.evaluate(()=>localStorage.getItem('chat.film')),'null')
+ await get(a,b);await got(b);await b.getByRole('button',{name:'Settings',exact:true}).click();await b.getByRole('tab',{name:'Account'}).click();await b.getByRole('button',{name:'Sign out',exact:true}).click();await b.getByLabel('I saved it somewhere safe').check();await b.getByRole('dialog').getByRole('button',{name:'Sign out',exact:true}).click();await b.getByRole('heading',{name:'Welcome back'}).waitFor();await empty(b);assert.equal(await b.evaluate(()=>localStorage.getItem('chat.film')),'null')
 }))
 test('a film with the same name and size but other content is not mistaken for it',{timeout:60000},()=>scene(async({s,w,page,play,stop,offer,get,got,kept})=>{
  const ann=await s.user('ann',w.code),a=await page(w.owner),b=await page(ann);await play(a,1);await get(a,b);await got(b);await stop(a);await b.locator('.party').waitFor({state:'detached'})

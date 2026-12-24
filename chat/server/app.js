@@ -22,6 +22,7 @@ import {events} from './events.js'
 import {polls} from './polls.js'
 import {threads} from './threads.js'
 import {social} from './social.js'
+import {keys} from './keys.js'
 import {Fail,need} from './errors.js'
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'}
 const COOKIE='openstream_session'
@@ -44,6 +45,7 @@ export function createApp({beat,patience={request:60000,upload:30000},database='
  events(ctx)
  account(ctx)
  webhooks(ctx)
+ keys(ctx)
  notify(ctx)
  const pushes=push(ctx,{log,...pushOptions})
  const files=new Map()

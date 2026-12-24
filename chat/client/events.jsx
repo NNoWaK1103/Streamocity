@@ -6,6 +6,7 @@ import {slots} from './slots.js'
 import {P,can,channelTitle,server} from './model.js'
 import {Field,Form,Icon,IconButton,Modal,confirmModal,nameOf} from './ui.jsx'
 import {full} from './format.jsx'
+import {isPrivate,obstacle,seal} from './secret.js'
 hooks.event.event=d=>{if(state.status!=='dnd')toast(`${d.name} is starting now`,'good');alertUser(d.name,'Starting now',d.channel)}
 // The date box works in local time without a zone.
 const local=t=>{const d=new Date(t);return new Date(t-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}
@@ -29,8 +30,10 @@ function Events({sid}){
 slots.serverTop.push(({x})=>{const next=x.events?.[0];return <button type="button" class="planned" onClick={()=>set({modal:()=><Events sid={x.id}/>})}><Icon name="calendar"/><span>Events{next&&<small>{next.starts<=Date.now()?'Now':full(next.starts)} · {next.name}</small>}</span>{x.events?.length>1&&<i class="count">{x.events.length}</i>}</button>})
 // --- Forwarding
 const place=c=>c.server?`${server(c.server)?.name} · #${c.name}`:channelTitle(c)
+// The server cannot copy encrypted text, so this device writes the copy.
+const copyInto=async(to,m)=>{const id=crypto.randomUUID();return call('POST',`/channels/${to}/messages`,{nonce:id,sealed:await seal(to,{text:m.content,forward:true},id)})}
 function Forward({m}){
- const list=[...state.channels.values()].filter(c=>c.kind!=='category'&&can(c,P.SEND)).sort((a,b)=>!!a.server-!!b.server||place(a).localeCompare(place(b)))
- return <Modal title="Forward message"><Form label="Forward" submit={async f=>{await call('POST',`/channels/${f.to}/messages`,{forward:m.id});set({modal:null});toast('Forwarded','good')}}><blockquote class="bio">{m.content.slice(0,200)}</blockquote><label class="field"><span>Send to</span><select name="to" required>{list.map(c=><option key={c.id} value={c.id}>{place(c)}</option>)}</select></label><p class="dim">The text is copied with the writer's name. Attachments are not included.</p></Form></Modal>
+ const secret=isPrivate(state.channels.get(m.channel)),list=[...state.channels.values()].filter(c=>c.kind!=='category'&&can(c,P.SEND)&&(isPrivate(c)?!obstacle(c):!secret)).sort((a,b)=>!!a.server-!!b.server||place(a).localeCompare(place(b)))
+ return <Modal title="Forward message"><Form label="Forward" submit={async f=>{const to=+f.to;await (isPrivate(state.channels.get(to))?copyInto(to,m):call('POST',`/channels/${to}/messages`,{forward:m.id}));set({modal:null});toast('Forwarded','good')}}><blockquote class="bio">{m.content.slice(0,200)}</blockquote><label class="field"><span>Send to</span><select name="to" required>{list.map(c=><option key={c.id} value={c.id}>{place(c)}</option>)}</select></label><p class="dim">{secret?'It stays encrypted, so it can only go to another private conversation. Attachments and the writer\'s name are not included.':'The text is copied with the writer\'s name, except in private conversations. Attachments are not included.'}</p></Form></Modal>
 }
 slots.messageAction.push(({m})=>m.content&&!m.poll?<IconButton icon="forward" label="Forward" onClick={()=>set({modal:()=><Forward m={m}/>})}/>:null)

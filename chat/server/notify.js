@@ -17,7 +17,7 @@ export function notify(ctx){
   const all=read(user);ctx.gateway.toUsers([user],'notify',all);return {body:{}}
  })
  // How a message reads in a notification, also for push.js.
- const names=(id,server)=>server&&db.get('select nick from members where server_id=? and user_id=?',server,id)?.nick||ctx.getUser(id).display,clip=s=>[...s.replace(/\|\|[^]*?\|\|/g,'[spoiler]')].slice(0,180).join('')
+ const names=(id,server)=>server&&db.get('select nick from members where server_id=? and user_id=?',server,id)?.nick||ctx.getUser(id).display,clip=m=>m.sealed?'New message':[...m.content.replace(/\|\|[^]*?\|\|/g,'[spoiler]')].slice(0,180).join('')||'Sent a file'
  ctx.words={names,clip}
  // For the Android app, which asks now and then instead of using an outside push service.
  route('GET','/waiting',({user,query})=>{
@@ -29,10 +29,10 @@ export function notify(ctx){
    if(items.length===10)break
    const level=ctx.levelOf(user,c);if(level==='none'||!(perms.channel(user,c.id)&1))continue
    // The same rules as everywhere else: a thread nobody opened counts only when it mentions them.
-   const pinged=level==='mentions'||c.thread_of&&!c.seen,list=db.all(`select m.author_id author,m.content from messages m where m.channel_id=?1 and m.id>?2 and m.author_id<>?3 and m.author_id not in(select other_id from relations where user_id=?3 and kind='block')
+   const pinged=level==='mentions'||c.thread_of&&!c.seen,list=db.all(`select m.author_id author,m.content,m.sealed from messages m where m.channel_id=?1 and m.id>?2 and m.author_id<>?3 and m.author_id not in(select other_id from relations where user_id=?3 and kind='block')
     ${pinged?'and exists(select 1 from mentions x where x.message_id=m.id and x.user_id=?3)':''} order by m.id desc limit 21`,c.id,Math.max(after,c.seen??0),user)
    if(!list.length)continue
-   const [m]=list,more=list.length-1;items.push({channel:c.id,title:c.server_id?`${names(m.author,c.server_id)} in #${c.name}`:names(m.author),body:(clip(m.content)||'Sent a file')+(more?` (and ${more>19?'more than 19':more} more)`:'')})
+   const [m]=list,more=list.length-1;items.push({channel:c.id,title:c.server_id?`${names(m.author,c.server_id)} in #${c.name}`:names(m.author),body:clip(m)+(more?` (and ${more>19?'more than 19':more} more)`:'')})
   }
   return {body:{at,items}}
  })

@@ -68,6 +68,14 @@ alter table members add column nick text;
 `,`
 create table saved(user_id integer not null references users on delete cascade,message_id integer not null references messages on delete cascade,created integer not null,primary key(user_id,message_id)) without rowid;
 create index saved_message on saved(message_id);
+`,`
+create table keys(user_id integer not null references users on delete cascade,fingerprint text not null,public text not null,vault text not null,current integer not null,created integer not null,primary key(user_id,fingerprint)) without rowid;
+alter table messages add column sealed integer not null default 0;
+drop trigger messages_fts_add;drop trigger messages_fts_remove;drop trigger messages_fts_edit;
+create trigger messages_fts_add after insert on messages when new.sealed=0 begin insert into messages_fts(rowid,content) values(new.id,new.content);end;
+create trigger messages_fts_remove after delete on messages when old.sealed=0 begin insert into messages_fts(messages_fts,rowid,content) values('delete',old.id,old.content);end;
+create trigger messages_fts_forget after update of content on messages when old.sealed=0 begin insert into messages_fts(messages_fts,rowid,content) values('delete',old.id,old.content);end;
+create trigger messages_fts_edit after update of content on messages when new.sealed=0 begin insert into messages_fts(rowid,content) values(new.id,new.content);end;
 `]
 export function open(path){
  const db=new DatabaseSync(path)
@@ -91,6 +99,8 @@ export function open(path){
  }
  let version=api.get('pragma user_version').user_version
  if(version>migrations.length){db.close();throw Error('This database was created by a newer version of the app')}
+ // Private messages were first tried without the two steps that now come before them.
+ if(version===13&&api.get("select 1 from sqlite_master where name='keys'"))api.tx(()=>{db.exec(migrations[12]);db.exec(migrations[13]);db.exec('pragma user_version='+(version=15))})
  for(;version<migrations.length;version++)api.tx(()=>{db.exec(migrations[version]);db.exec('pragma user_version='+(version+1))})
  // Time-ordered IDs that stay inside JavaScript's safe integer range for decades.
  const epoch=Date.UTC(2026,0,1)

@@ -6,20 +6,9 @@ import {join} from 'node:path'
 import {pipeline} from 'node:stream/promises'
 import {int,need} from './errors.js'
 import {P} from './perms.js'
-// Trust the bytes, not the name or header. Anything else downloads as a plain file.
-export function sniff(b){
- const at=(s,i=0)=>b.toString('latin1',i,i+s.length)===s
- if(at('\x89PNG\r\n\x1a\n'))return 'image/png'
- if(at('\xff\xd8\xff'))return 'image/jpeg'
- if(at('GIF87a')||at('GIF89a'))return 'image/gif'
- if(at('RIFF')&&at('WEBP',8))return 'image/webp'
- if(at('RIFF')&&at('WAVE',8))return 'audio/wav'
- if(at('ftyp',4))return at('M4A',8)?'audio/mp4':'video/mp4'
- if(at('\x1a\x45\xdf\xa3'))return 'video/webm'
- if(at('OggS'))return 'audio/ogg'
- if(at('ID3')||b[0]===0xff&&(b[1]&0xe6)===0xe2)return 'audio/mpeg'
- return 'application/octet-stream'
-}
+import {isPrivate} from './keys.js'
+import {sniff as kind} from './sniff.js'
+export const sniff=b=>kind(b.toString('latin1',0,16))
 export function files(ctx,{dir,maxFile=25*1024*1024,quota=2*1024*1024*1024,idle=30000}){
  const {db,perms,limits}=ctx,path=id=>join(dir,id),busy=new Map()
  mkdirSync(dir,{recursive:true,mode:0o700})
@@ -45,6 +34,8 @@ export function files(ctx,{dir,maxFile=25*1024*1024,quota=2*1024*1024*1024,idle=
   }catch(e){await unlink(part).catch(()=>{});throw e.code==='ERR_STREAM_PREMATURE_CLOSE'||e.code==='ECONNRESET'?Object.assign(e,{quiet:true}):e}
   finally{clearInterval(watch);const n=busy.get(user)-1;n?busy.set(user,n):busy.delete(user)}
  }
+ // Files in direct messages arrive encrypted. Whatever a sender says about one is not kept.
+ const hush=(channel,f)=>isPrivate(db.get('select kind from channels where id=?',channel)?.kind)?{...f,name:'file',type:'application/octet-stream',w:null,h:null}:f
  const save=(f,user,kind,name,channel,w,h)=>db.run('insert into files(id,user_id,kind,channel_id,name,type,size,width,height,created) values(?,?,?,?,?,?,?,?,?,?)',f.id,user,kind,channel,name,f.type,f.size,w,h,Date.now())
  const side=v=>{const n=Number(v);return Number.isInteger(n)&&n>0&&n<=20000?n:null}
  const clean=v=>{let n='file';try{n=decodeURIComponent(v??'file')}catch{}return n.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069/\\]/g,'').trim().slice(-120)||'file'}
@@ -74,7 +65,7 @@ export function files(ctx,{dir,maxFile=25*1024*1024,quota=2*1024*1024*1024,idle=
    if(u.have===u.size&&parts.get(id)===u){
     perms.needChannel(user,u.channel,P.VIEW|P.SEND|P.ATTACH)
     const f=await open(path(id+'.part')),head=Buffer.alloc(16);let type;try{type=sniff(head.subarray(0,(await f.read(head,0,16,0)).bytesRead))}finally{await f.close()}
-    await rename(path(id+'.part'),path(id));save({id,size:u.size,type},user,'attachment',u.name,u.channel,u.w,u.h);u.file={id,name:u.name,type,size:u.size,width:u.w,height:u.h}
+    await rename(path(id+'.part'),path(id));const kept=hush(u.channel,{name:u.name,type,w:u.w,h:u.h});save({id,size:u.size,type:kept.type},user,'attachment',kept.name,u.channel,kept.w,kept.h);u.file={id,name:kept.name,type:kept.type,size:u.size,width:kept.w,height:kept.h}
    }
    return u
   }finally{clearInterval(watch);u.req=null;free()}
@@ -86,8 +77,8 @@ export function files(ctx,{dir,maxFile=25*1024*1024,quota=2*1024*1024*1024,idle=
   if(req.method==='POST'&&(m=/^\/api\/channels\/(\d{1,16})\/files$/.exec(p))){
    need(info.user,401,'Sign in to continue');limits.take('upload:'+info.user,30,60)
    const channel=+m[1];perms.needChannel(info.user,channel,P.VIEW|P.SEND|P.ATTACH)
-   const f=await receive(req,info.user,maxFile),name=clean(req.headers['x-file-name']),w=side(req.headers['x-width']),h=side(req.headers['x-height'])
-   save(f,info.user,'attachment',name,channel,w,h);reply(res,201,{file:{id:f.id,name,type:f.type,size:f.size,width:w,height:h}});return true
+   const got=await receive(req,info.user,maxFile),f=hush(channel,{...got,name:clean(req.headers['x-file-name']),w:side(req.headers['x-width']),h:side(req.headers['x-height'])})
+   save(f,info.user,'attachment',f.name,channel,f.w,f.h);reply(res,201,{file:{id:f.id,name:f.name,type:f.type,size:f.size,width:f.w,height:f.h}});return true
   }
   if(req.method==='PUT'&&(m=/^\/api\/uploads\/([\w-]{24})$/.exec(p))){
    need(info.user,401,'Sign in to continue');limits.take('part:'+info.user,120,60)
