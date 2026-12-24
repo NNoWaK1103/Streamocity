@@ -1,0 +1,5362 @@
+var __create = Object.create;
+var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __commonJS = (cb, mod) => function __require() {
+  try {
+    return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+  } catch (e) {
+    throw mod = 0, e;
+  }
+};
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key) && key !== except)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+  }
+  return to;
+};
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
+
+// node_modules/ws/lib/constants.js
+var require_constants = __commonJS({
+  "node_modules/ws/lib/constants.js"(exports2, module2) {
+    "use strict";
+    var BINARY_TYPES = ["nodebuffer", "arraybuffer", "fragments"];
+    var hasBlob = typeof Blob !== "undefined";
+    if (hasBlob) BINARY_TYPES.push("blob");
+    module2.exports = {
+      BINARY_TYPES,
+      CLOSE_TIMEOUT: 3e4,
+      EMPTY_BUFFER: Buffer.alloc(0),
+      GUID: "258EAFA5-E914-47DA-95CA-C5AB0DC85B11",
+      hasBlob,
+      kForOnEventAttribute: /* @__PURE__ */ Symbol("kIsForOnEventAttribute"),
+      kListener: /* @__PURE__ */ Symbol("kListener"),
+      kStatusCode: /* @__PURE__ */ Symbol("status-code"),
+      kWebSocket: /* @__PURE__ */ Symbol("websocket"),
+      NOOP: () => {
+      }
+    };
+  }
+});
+
+// node_modules/ws/lib/buffer-util.js
+var require_buffer_util = __commonJS({
+  "node_modules/ws/lib/buffer-util.js"(exports2, module2) {
+    "use strict";
+    var { websocketMask, websocketUnmask } = require("http");
+    var {
+      types: { isAnyArrayBuffer }
+    } = require("util");
+    var { EMPTY_BUFFER } = require_constants();
+    var FastBuffer = Buffer[Symbol.species];
+    function concat(list, totalLength) {
+      if (list.length === 0) return EMPTY_BUFFER;
+      if (list.length === 1) return list[0];
+      const target = Buffer.allocUnsafe(totalLength);
+      let offset = 0;
+      for (let i = 0; i < list.length; i++) {
+        const buf = list[i];
+        target.set(buf, offset);
+        offset += buf.length;
+      }
+      if (offset < totalLength) {
+        return new FastBuffer(target.buffer, target.byteOffset, offset);
+      }
+      return target;
+    }
+    function concatSlow(list, totalLength) {
+      if (list.length === 0) return EMPTY_BUFFER;
+      if (list.length === 1) {
+        const buf = list[0];
+        if (buf.length === buf.buffer.byteLength) return buf;
+        const target2 = Buffer.allocUnsafeSlow(buf.length);
+        target2.set(buf);
+        return target2;
+      }
+      const target = Buffer.allocUnsafeSlow(totalLength);
+      let offset = 0;
+      for (let i = 0; i < list.length; i++) {
+        const buf = list[i];
+        target.set(buf, offset);
+        offset += buf.length;
+      }
+      if (offset < totalLength) {
+        return new FastBuffer(target.buffer, target.byteOffset, offset);
+      }
+      return target;
+    }
+    function _mask(source, mask, output, offset, length) {
+      for (let i = 0; i < length; i++) {
+        output[offset + i] = source[i] ^ mask[i & 3];
+      }
+    }
+    function _unmask(buffer, mask) {
+      for (let i = 0; i < buffer.length; i++) {
+        buffer[i] ^= mask[i & 3];
+      }
+    }
+    function toArrayBuffer(buf) {
+      if (buf.length === buf.buffer.byteLength) {
+        return buf.buffer;
+      }
+      return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length);
+    }
+    function toBuffer(data) {
+      toBuffer.readOnly = true;
+      if (Buffer.isBuffer(data)) return data;
+      let buf;
+      if (isAnyArrayBuffer(data)) {
+        buf = new FastBuffer(data);
+      } else if (ArrayBuffer.isView(data)) {
+        buf = new FastBuffer(data.buffer, data.byteOffset, data.byteLength);
+      } else {
+        buf = Buffer.from(data);
+        toBuffer.readOnly = false;
+      }
+      return buf;
+    }
+    module2.exports = {
+      concat,
+      concatSlow,
+      mask: _mask,
+      toArrayBuffer,
+      toBuffer,
+      unmask: _unmask
+    };
+    if (websocketMask) {
+      module2.exports.mask = function(source, mask, output, offset, length) {
+        if (length < 24) _mask(source, mask, output, offset, length);
+        else websocketMask(source, mask, output, offset, length);
+      };
+      module2.exports.unmask = function(buffer, mask) {
+        if (buffer.length < 24) _unmask(buffer, mask);
+        else websocketUnmask(buffer, mask);
+      };
+    } else if (!process.env.WS_NO_BUFFER_UTIL) {
+      try {
+        const bufferUtil = require("bufferutil");
+        module2.exports.mask = function(source, mask, output, offset, length) {
+          if (length < 48) _mask(source, mask, output, offset, length);
+          else bufferUtil.mask(source, mask, output, offset, length);
+        };
+        module2.exports.unmask = function(buffer, mask) {
+          if (buffer.length < 32) _unmask(buffer, mask);
+          else bufferUtil.unmask(buffer, mask);
+        };
+      } catch (e) {
+      }
+    }
+  }
+});
+
+// node_modules/ws/lib/limiter.js
+var require_limiter = __commonJS({
+  "node_modules/ws/lib/limiter.js"(exports2, module2) {
+    "use strict";
+    var kDone = /* @__PURE__ */ Symbol("kDone");
+    var kRun = /* @__PURE__ */ Symbol("kRun");
+    var Limiter = class {
+      /**
+       * Creates a new `Limiter`.
+       *
+       * @param {Number} [concurrency=Infinity] The maximum number of jobs allowed
+       *     to run concurrently
+       */
+      constructor(concurrency) {
+        this[kDone] = () => {
+          this.pending--;
+          this[kRun]();
+        };
+        this.concurrency = concurrency || Infinity;
+        this.jobs = [];
+        this.pending = 0;
+      }
+      /**
+       * Adds a job to the queue.
+       *
+       * @param {Function} job The job to run
+       * @public
+       */
+      add(job) {
+        this.jobs.push(job);
+        this[kRun]();
+      }
+      /**
+       * Removes a job from the queue and runs it if possible.
+       *
+       * @private
+       */
+      [kRun]() {
+        if (this.pending === this.concurrency) return;
+        if (this.jobs.length) {
+          const job = this.jobs.shift();
+          this.pending++;
+          job(this[kDone]);
+        }
+      }
+    };
+    module2.exports = Limiter;
+  }
+});
+
+// node_modules/ws/lib/permessage-deflate.js
+var require_permessage_deflate = __commonJS({
+  "node_modules/ws/lib/permessage-deflate.js"(exports2, module2) {
+    "use strict";
+    var zlib = require("zlib");
+    var bufferUtil = require_buffer_util();
+    var Limiter = require_limiter();
+    var { kStatusCode, NOOP } = require_constants();
+    var FastBuffer = Buffer[Symbol.species];
+    var TRAILER = Buffer.from([0, 0, 255, 255]);
+    var kPerMessageDeflate = /* @__PURE__ */ Symbol("permessage-deflate");
+    var kTotalLength = /* @__PURE__ */ Symbol("total-length");
+    var kCallback = /* @__PURE__ */ Symbol("callback");
+    var kBuffers = /* @__PURE__ */ Symbol("buffers");
+    var windowBitsRegex = /^(?:[89]|1[0-5])$/;
+    var zlibLimiter;
+    var PerMessageDeflate2 = class {
+      /**
+       * Creates a PerMessageDeflate instance.
+       *
+       * @param {Object} [options] Configuration options
+       * @param {(Boolean|Number)} [options.clientMaxWindowBits] Advertise support
+       *     for, or request, a custom client window size
+       * @param {Boolean} [options.clientNoContextTakeover=false] Advertise/
+       *     acknowledge disabling of client context takeover
+       * @param {Number} [options.concurrencyLimit=10] The number of concurrent
+       *     calls to zlib
+       * @param {Boolean} [options.isServer=false] Create the instance in either
+       *     server or client mode
+       * @param {Number} [options.maxPayload=0] The maximum allowed message length
+       * @param {(Boolean|Number)} [options.serverMaxWindowBits] Request/confirm the
+       *     use of a custom server window size
+       * @param {Boolean} [options.serverNoContextTakeover=false] Request/accept
+       *     disabling of server context takeover
+       * @param {Number} [options.threshold=1024] Size (in bytes) below which
+       *     messages should not be compressed if context takeover is disabled
+       * @param {Object} [options.zlibDeflateOptions] Options to pass to zlib on
+       *     deflate
+       * @param {Object} [options.zlibInflateOptions] Options to pass to zlib on
+       *     inflate
+       */
+      constructor(options) {
+        this._options = options || {};
+        this._threshold = this._options.threshold !== void 0 ? this._options.threshold : 1024;
+        this._maxPayload = this._options.maxPayload | 0;
+        this._isServer = !!this._options.isServer;
+        this._deflate = null;
+        this._inflate = null;
+        this.params = null;
+        if (!zlibLimiter) {
+          const concurrency = this._options.concurrencyLimit !== void 0 ? this._options.concurrencyLimit : 10;
+          zlibLimiter = new Limiter(concurrency);
+        }
+      }
+      /**
+       * @type {String}
+       */
+      static get extensionName() {
+        return "permessage-deflate";
+      }
+      /**
+       * Create an extension negotiation offer.
+       *
+       * @return {Object} Extension parameters
+       * @public
+       */
+      offer() {
+        const params2 = {};
+        if (this._options.serverNoContextTakeover) {
+          params2.server_no_context_takeover = true;
+        }
+        if (this._options.clientNoContextTakeover) {
+          params2.client_no_context_takeover = true;
+        }
+        if (this._options.serverMaxWindowBits) {
+          params2.server_max_window_bits = this._options.serverMaxWindowBits;
+        }
+        if (this._options.clientMaxWindowBits) {
+          params2.client_max_window_bits = this._options.clientMaxWindowBits;
+        } else if (this._options.clientMaxWindowBits == null) {
+          params2.client_max_window_bits = true;
+        }
+        return params2;
+      }
+      /**
+       * Accept an extension negotiation offer/response.
+       *
+       * @param {Array} configurations The extension negotiation offers/response
+       * @return {Object} Accepted configuration
+       * @public
+       */
+      accept(configurations) {
+        configurations = this.normalizeParams(configurations);
+        this.params = this._isServer ? this.acceptAsServer(configurations) : this.acceptAsClient(configurations);
+        return this.params;
+      }
+      /**
+       * Releases all resources used by the extension.
+       *
+       * @public
+       */
+      cleanup() {
+        if (this._inflate) {
+          this._inflate.close();
+          this._inflate = null;
+        }
+        if (this._deflate) {
+          const callback = this._deflate[kCallback];
+          this._deflate.close();
+          this._deflate = null;
+          if (callback) {
+            callback(
+              new Error(
+                "The deflate stream was closed while data was being processed"
+              )
+            );
+          }
+        }
+      }
+      /**
+       *  Accept an extension negotiation offer.
+       *
+       * @param {Array} offers The extension negotiation offers
+       * @return {Object} Accepted configuration
+       * @private
+       */
+      acceptAsServer(offers) {
+        const opts = this._options;
+        const accepted = offers.find((params2) => {
+          if (opts.serverNoContextTakeover === false && params2.server_no_context_takeover || params2.server_max_window_bits && (opts.serverMaxWindowBits === false || typeof opts.serverMaxWindowBits === "number" && opts.serverMaxWindowBits > params2.server_max_window_bits) || typeof opts.clientMaxWindowBits === "number" && (typeof params2.client_max_window_bits === "number" ? opts.clientMaxWindowBits > params2.client_max_window_bits : !params2.client_max_window_bits)) {
+            return false;
+          }
+          return true;
+        });
+        if (!accepted) {
+          throw new Error("None of the extension offers can be accepted");
+        }
+        if (opts.serverNoContextTakeover) {
+          accepted.server_no_context_takeover = true;
+        }
+        if (opts.clientNoContextTakeover) {
+          accepted.client_no_context_takeover = true;
+        }
+        if (typeof opts.serverMaxWindowBits === "number") {
+          accepted.server_max_window_bits = opts.serverMaxWindowBits;
+        }
+        if (typeof opts.clientMaxWindowBits === "number") {
+          accepted.client_max_window_bits = opts.clientMaxWindowBits;
+        } else if (accepted.client_max_window_bits === true || opts.clientMaxWindowBits === false) {
+          delete accepted.client_max_window_bits;
+        }
+        return accepted;
+      }
+      /**
+       * Accept the extension negotiation response.
+       *
+       * @param {Array} response The extension negotiation response
+       * @return {Object} Accepted configuration
+       * @private
+       */
+      acceptAsClient(response) {
+        if (response.length > 1) {
+          throw new Error("Multiple extension negotiation responses");
+        }
+        const params2 = response[0];
+        if (!params2.client_no_context_takeover) {
+          if (this._options.clientNoContextTakeover) {
+            params2.client_no_context_takeover = true;
+          }
+        } else if (this._options.clientNoContextTakeover === false) {
+          throw new Error('Unexpected parameter "client_no_context_takeover"');
+        }
+        if (this._options.serverNoContextTakeover && !params2.server_no_context_takeover) {
+          throw new Error('Missing parameter "server_no_context_takeover"');
+        }
+        if (!params2.client_max_window_bits) {
+          if (typeof this._options.clientMaxWindowBits === "number") {
+            params2.client_max_window_bits = this._options.clientMaxWindowBits;
+          }
+        } else if (this._options.clientMaxWindowBits === false || typeof this._options.clientMaxWindowBits === "number" && params2.client_max_window_bits > this._options.clientMaxWindowBits) {
+          throw new Error(
+            'Unexpected or invalid parameter "client_max_window_bits"'
+          );
+        }
+        if (typeof this._options.serverMaxWindowBits === "number" && (!params2.server_max_window_bits || params2.server_max_window_bits > this._options.serverMaxWindowBits)) {
+          throw new Error('Missing or invalid parameter "server_max_window_bits"');
+        }
+        return params2;
+      }
+      /**
+       * Normalize parameters.
+       *
+       * @param {Array} configurations The extension negotiation offers/response
+       * @return {Array} The offers/response with normalized parameters
+       * @private
+       */
+      normalizeParams(configurations) {
+        configurations.forEach((params2) => {
+          Object.keys(params2).forEach((key) => {
+            let value = params2[key];
+            if (value.length > 1) {
+              throw new Error(`Parameter "${key}" must have only a single value`);
+            }
+            value = value[0];
+            if (key === "client_max_window_bits") {
+              if (value !== true) {
+                if (!windowBitsRegex.test(value)) {
+                  throw new TypeError(
+                    `Invalid value for parameter "${key}": ${value}`
+                  );
+                }
+                value = +value;
+              } else if (!this._isServer) {
+                throw new TypeError(
+                  `Invalid value for parameter "${key}": ${value}`
+                );
+              }
+            } else if (key === "server_max_window_bits") {
+              if (!windowBitsRegex.test(value)) {
+                throw new TypeError(
+                  `Invalid value for parameter "${key}": ${value}`
+                );
+              }
+              value = +value;
+            } else if (key === "client_no_context_takeover" || key === "server_no_context_takeover") {
+              if (value !== true) {
+                throw new TypeError(
+                  `Invalid value for parameter "${key}": ${value}`
+                );
+              }
+            } else {
+              throw new Error(`Unknown parameter "${key}"`);
+            }
+            params2[key] = value;
+          });
+        });
+        return configurations;
+      }
+      /**
+       * Decompress data. Concurrency limited.
+       *
+       * @param {Buffer} data Compressed data
+       * @param {Boolean} fin Specifies whether or not this is the last fragment
+       * @param {Function} callback Callback
+       * @public
+       */
+      decompress(data, fin, callback) {
+        zlibLimiter.add((done) => {
+          this._decompress(data, fin, (err, result) => {
+            done();
+            callback(err, result);
+          });
+        });
+      }
+      /**
+       * Compress data. Concurrency limited.
+       *
+       * @param {(Buffer|String)} data Data to compress
+       * @param {Boolean} fin Specifies whether or not this is the last fragment
+       * @param {Function} callback Callback
+       * @public
+       */
+      compress(data, fin, callback) {
+        zlibLimiter.add((done) => {
+          this._compress(data, fin, (err, result) => {
+            done();
+            callback(err, result);
+          });
+        });
+      }
+      /**
+       * Decompress data.
+       *
+       * @param {Buffer} data Compressed data
+       * @param {Boolean} fin Specifies whether or not this is the last fragment
+       * @param {Function} callback Callback
+       * @private
+       */
+      _decompress(data, fin, callback) {
+        const endpoint = this._isServer ? "client" : "server";
+        if (!this._inflate) {
+          const key = `${endpoint}_max_window_bits`;
+          const windowBits = typeof this.params[key] !== "number" ? zlib.Z_DEFAULT_WINDOWBITS : this.params[key];
+          this._inflate = zlib.createInflateRaw({
+            ...this._options.zlibInflateOptions,
+            windowBits
+          });
+          this._inflate[kPerMessageDeflate] = this;
+          this._inflate[kTotalLength] = 0;
+          this._inflate[kBuffers] = [];
+          this._inflate.on("error", inflateOnError);
+          this._inflate.on("data", inflateOnData);
+        }
+        this._inflate[kCallback] = callback;
+        this._inflate.write(data);
+        if (fin) this._inflate.write(TRAILER);
+        this._inflate.flush(() => {
+          if (!this._inflate) {
+            return;
+          }
+          const concat = fin ? bufferUtil.concat : bufferUtil.concatSlow;
+          const data2 = concat(this._inflate[kBuffers], this._inflate[kTotalLength]);
+          if (this._inflate._readableState.endEmitted) {
+            this._inflate.close();
+            this._inflate = null;
+          } else {
+            this._inflate[kTotalLength] = 0;
+            this._inflate[kBuffers] = [];
+            if (fin && this.params[`${endpoint}_no_context_takeover`]) {
+              this._inflate.reset();
+            }
+          }
+          callback(null, data2);
+        });
+      }
+      /**
+       * Compress data.
+       *
+       * @param {(Buffer|String)} data Data to compress
+       * @param {Boolean} fin Specifies whether or not this is the last fragment
+       * @param {Function} callback Callback
+       * @private
+       */
+      _compress(data, fin, callback) {
+        const endpoint = this._isServer ? "server" : "client";
+        if (!this._deflate) {
+          const key = `${endpoint}_max_window_bits`;
+          const windowBits = typeof this.params[key] !== "number" ? zlib.Z_DEFAULT_WINDOWBITS : this.params[key];
+          this._deflate = zlib.createDeflateRaw({
+            ...this._options.zlibDeflateOptions,
+            windowBits
+          });
+          this._deflate[kTotalLength] = 0;
+          this._deflate[kBuffers] = [];
+          this._deflate.on("data", deflateOnData);
+        }
+        this._deflate[kCallback] = callback;
+        this._deflate.write(data);
+        this._deflate.flush(zlib.Z_SYNC_FLUSH, () => {
+          if (!this._deflate) {
+            return;
+          }
+          let data2 = bufferUtil.concat(
+            this._deflate[kBuffers],
+            this._deflate[kTotalLength]
+          );
+          if (fin) {
+            data2 = new FastBuffer(data2.buffer, data2.byteOffset, data2.length - 4);
+          }
+          this._deflate[kCallback] = null;
+          this._deflate[kTotalLength] = 0;
+          this._deflate[kBuffers] = [];
+          if (fin && this.params[`${endpoint}_no_context_takeover`]) {
+            this._deflate.reset();
+          }
+          callback(null, data2);
+        });
+      }
+    };
+    module2.exports = PerMessageDeflate2;
+    function deflateOnData(chunk) {
+      this[kBuffers].push(chunk);
+      this[kTotalLength] += chunk.length;
+    }
+    function inflateOnData(chunk) {
+      this[kTotalLength] += chunk.length;
+      if (this[kPerMessageDeflate]._maxPayload < 1 || this[kTotalLength] <= this[kPerMessageDeflate]._maxPayload) {
+        this[kBuffers].push(chunk);
+        return;
+      }
+      this.removeListener("data", inflateOnData);
+      this.removeListener("error", inflateOnError);
+      this.on("error", NOOP);
+      this.close();
+      this[kPerMessageDeflate]._inflate = null;
+      const err = new RangeError("Max payload size exceeded");
+      err.code = "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH";
+      err[kStatusCode] = 1009;
+      this[kCallback](err);
+    }
+    function inflateOnError(err) {
+      this[kPerMessageDeflate]._inflate = null;
+      err[kStatusCode] = 1007;
+      this[kCallback](err);
+    }
+  }
+});
+
+// node_modules/ws/lib/validation.js
+var require_validation = __commonJS({
+  "node_modules/ws/lib/validation.js"(exports2, module2) {
+    "use strict";
+    var { isUtf8 } = require("buffer");
+    var { hasBlob } = require_constants();
+    var tokenChars = [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      // 0 - 15
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      // 16 - 31
+      0,
+      1,
+      0,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0,
+      1,
+      1,
+      0,
+      1,
+      1,
+      0,
+      // 32 - 47
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      // 48 - 63
+      0,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      // 64 - 79
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0,
+      0,
+      1,
+      1,
+      // 80 - 95
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      // 96 - 111
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      1,
+      0,
+      1,
+      0
+      // 112 - 127
+    ];
+    function isValidStatusCode(code) {
+      return code >= 1e3 && code <= 1014 && code !== 1004 && code !== 1005 && code !== 1006 || code >= 3e3 && code <= 4999;
+    }
+    function _isValidUTF8(buf) {
+      const len = buf.length;
+      let i = 0;
+      while (i < len) {
+        if ((buf[i] & 128) === 0) {
+          i++;
+        } else if ((buf[i] & 224) === 192) {
+          if (i + 1 === len || (buf[i + 1] & 192) !== 128 || (buf[i] & 254) === 192) {
+            return false;
+          }
+          i += 2;
+        } else if ((buf[i] & 240) === 224) {
+          if (i + 2 >= len || (buf[i + 1] & 192) !== 128 || (buf[i + 2] & 192) !== 128 || buf[i] === 224 && (buf[i + 1] & 224) === 128 || // Overlong
+          buf[i] === 237 && (buf[i + 1] & 224) === 160) {
+            return false;
+          }
+          i += 3;
+        } else if ((buf[i] & 248) === 240) {
+          if (i + 3 >= len || (buf[i + 1] & 192) !== 128 || (buf[i + 2] & 192) !== 128 || (buf[i + 3] & 192) !== 128 || buf[i] === 240 && (buf[i + 1] & 240) === 128 || // Overlong
+          buf[i] === 244 && buf[i + 1] > 143 || buf[i] > 244) {
+            return false;
+          }
+          i += 4;
+        } else {
+          return false;
+        }
+      }
+      return true;
+    }
+    function isBlob(value) {
+      return hasBlob && typeof value === "object" && typeof value.arrayBuffer === "function" && typeof value.type === "string" && typeof value.stream === "function" && (value[Symbol.toStringTag] === "Blob" || value[Symbol.toStringTag] === "File");
+    }
+    module2.exports = {
+      isBlob,
+      isValidStatusCode,
+      isValidUTF8: _isValidUTF8,
+      tokenChars
+    };
+    if (isUtf8) {
+      module2.exports.isValidUTF8 = function(buf) {
+        return buf.length < 24 ? _isValidUTF8(buf) : isUtf8(buf);
+      };
+    } else if (!process.env.WS_NO_UTF_8_VALIDATE) {
+      try {
+        const isValidUTF8 = require("utf-8-validate");
+        module2.exports.isValidUTF8 = function(buf) {
+          return buf.length < 32 ? _isValidUTF8(buf) : isValidUTF8(buf);
+        };
+      } catch (e) {
+      }
+    }
+  }
+});
+
+// node_modules/ws/lib/receiver.js
+var require_receiver = __commonJS({
+  "node_modules/ws/lib/receiver.js"(exports2, module2) {
+    "use strict";
+    var { Writable } = require("stream");
+    var PerMessageDeflate2 = require_permessage_deflate();
+    var {
+      BINARY_TYPES,
+      EMPTY_BUFFER,
+      kStatusCode,
+      kWebSocket
+    } = require_constants();
+    var { concat, toArrayBuffer, unmask } = require_buffer_util();
+    var { isValidStatusCode, isValidUTF8 } = require_validation();
+    var FastBuffer = Buffer[Symbol.species];
+    var GET_INFO = 0;
+    var GET_PAYLOAD_LENGTH_16 = 1;
+    var GET_PAYLOAD_LENGTH_64 = 2;
+    var GET_MASK = 3;
+    var GET_DATA = 4;
+    var INFLATING = 5;
+    var DEFER_EVENT = 6;
+    var Receiver2 = class extends Writable {
+      /**
+       * Creates a Receiver instance.
+       *
+       * @param {Object} [options] Options object
+       * @param {Boolean} [options.allowSynchronousEvents=true] Specifies whether
+       *     any of the `'message'`, `'ping'`, and `'pong'` events can be emitted
+       *     multiple times in the same tick
+       * @param {String} [options.binaryType=nodebuffer] The type for binary data
+       * @param {Object} [options.extensions] An object containing the negotiated
+       *     extensions
+       * @param {Boolean} [options.isServer=false] Specifies whether to operate in
+       *     client or server mode
+       * @param {Number} [options.maxBufferedChunks=0] The maximum number of
+       *     buffered data chunks
+       * @param {Number} [options.maxFragments=0] The maximum number of message
+       *     fragments
+       * @param {Number} [options.maxPayload=0] The maximum allowed message length
+       * @param {Boolean} [options.skipUTF8Validation=false] Specifies whether or
+       *     not to skip UTF-8 validation for text and close messages
+       */
+      constructor(options = {}) {
+        super();
+        this._allowSynchronousEvents = options.allowSynchronousEvents !== void 0 ? options.allowSynchronousEvents : true;
+        this._binaryType = options.binaryType || BINARY_TYPES[0];
+        this._extensions = options.extensions || {};
+        this._isServer = !!options.isServer;
+        this._maxBufferedChunks = options.maxBufferedChunks | 0;
+        this._maxFragments = options.maxFragments | 0;
+        this._maxPayload = options.maxPayload | 0;
+        this._skipUTF8Validation = !!options.skipUTF8Validation;
+        this[kWebSocket] = void 0;
+        this._bufferedBytes = 0;
+        this._buffers = [];
+        this._headIndex = 0;
+        this._compressed = false;
+        this._payloadLength = 0;
+        this._mask = void 0;
+        this._fragmented = 0;
+        this._masked = false;
+        this._fin = false;
+        this._opcode = 0;
+        this._totalPayloadLength = 0;
+        this._messageLength = 0;
+        this._numFragments = 0;
+        this._fragments = [];
+        this._errored = false;
+        this._loop = false;
+        this._state = GET_INFO;
+      }
+      /**
+       * Implements `Writable.prototype._write()`.
+       *
+       * @param {Buffer} chunk The chunk of data to write
+       * @param {String} encoding The character encoding of `chunk`
+       * @param {Function} cb Callback
+       * @private
+       */
+      _write(chunk, encoding, cb) {
+        if (this._errored || this._opcode === 8 && this._state === GET_INFO) {
+          cb();
+          return;
+        }
+        if (this._maxBufferedChunks > 0 && this._buffers.length >= this._maxBufferedChunks) {
+          cb(
+            this.createError(
+              RangeError,
+              "Too many buffered chunks",
+              false,
+              1008,
+              "WS_ERR_TOO_MANY_BUFFERED_PARTS"
+            )
+          );
+          return;
+        }
+        this._bufferedBytes += chunk.length;
+        this._buffers.push(chunk);
+        this.startLoop(cb);
+      }
+      /**
+       * Consumes `n` bytes from the buffered data.
+       *
+       * @param {Number} n The number of bytes to consume
+       * @return {Buffer} The consumed bytes
+       * @private
+       */
+      consume(n) {
+        this._bufferedBytes -= n;
+        const head = this._buffers[this._headIndex];
+        if (n === head.length) {
+          this._headIndex++;
+          if (!this._fin && !this._compressed && this._state === GET_DATA && head.length !== head.buffer.byteLength) {
+            const dst2 = Buffer.allocUnsafeSlow(n);
+            dst2.set(head);
+            return dst2;
+          }
+          return head;
+        }
+        if (n < head.length) {
+          this._buffers[this._headIndex] = new FastBuffer(
+            head.buffer,
+            head.byteOffset + n,
+            head.length - n
+          );
+          if (!this._fin && !this._compressed && this._state === GET_DATA) {
+            const dst2 = Buffer.allocUnsafeSlow(n);
+            dst2.set(new Uint8Array(head.buffer, head.byteOffset, n));
+            return dst2;
+          }
+          return new FastBuffer(head.buffer, head.byteOffset, n);
+        }
+        let dst;
+        if (!this._fin && !this._compressed && this._state === GET_DATA) {
+          dst = Buffer.allocUnsafeSlow(n);
+        } else {
+          dst = Buffer.allocUnsafe(n);
+        }
+        do {
+          const buf = this._buffers[this._headIndex];
+          const offset = dst.length - n;
+          if (n >= buf.length) {
+            dst.set(buf, offset);
+            this._headIndex++;
+          } else {
+            dst.set(new Uint8Array(buf.buffer, buf.byteOffset, n), offset);
+            this._buffers[this._headIndex] = new FastBuffer(
+              buf.buffer,
+              buf.byteOffset + n,
+              buf.length - n
+            );
+          }
+          n -= buf.length;
+        } while (n > 0);
+        return dst;
+      }
+      /**
+       * Flushes already consumed buffers.
+       *
+       * @private
+       */
+      flushConsumedBuffers() {
+        if (this._headIndex === 0) return;
+        this._buffers.splice(0, this._headIndex);
+        this._headIndex = 0;
+      }
+      /**
+       * Starts the parsing loop.
+       *
+       * @param {Function} cb Callback
+       * @private
+       */
+      startLoop(cb) {
+        this._loop = true;
+        do {
+          switch (this._state) {
+            case GET_INFO:
+              this.getInfo(cb);
+              break;
+            case GET_PAYLOAD_LENGTH_16:
+              this.getPayloadLength16(cb);
+              break;
+            case GET_PAYLOAD_LENGTH_64:
+              this.getPayloadLength64(cb);
+              break;
+            case GET_MASK:
+              this.getMask();
+              break;
+            case GET_DATA:
+              this.getData(cb);
+              break;
+            case INFLATING:
+            case DEFER_EVENT:
+              this.flushConsumedBuffers();
+              this._loop = false;
+              return;
+          }
+        } while (this._loop);
+        this.flushConsumedBuffers();
+        if (!this._errored) cb();
+      }
+      /**
+       * Reads the first two bytes of a frame.
+       *
+       * @param {Function} cb Callback
+       * @private
+       */
+      getInfo(cb) {
+        if (this._bufferedBytes < 2) {
+          this._loop = false;
+          return;
+        }
+        let buf = this._buffers[this._headIndex];
+        if (buf.length > 2) {
+          this._bufferedBytes -= 2;
+          this._buffers[this._headIndex] = new FastBuffer(
+            buf.buffer,
+            buf.byteOffset + 2,
+            buf.length - 2
+          );
+        } else {
+          buf = this.consume(2);
+        }
+        if ((buf[0] & 48) !== 0) {
+          const error = this.createError(
+            RangeError,
+            "RSV2 and RSV3 must be clear",
+            true,
+            1002,
+            "WS_ERR_UNEXPECTED_RSV_2_3"
+          );
+          cb(error);
+          return;
+        }
+        const compressed = (buf[0] & 64) === 64;
+        if (compressed && !this._extensions[PerMessageDeflate2.extensionName]) {
+          const error = this.createError(
+            RangeError,
+            "RSV1 must be clear",
+            true,
+            1002,
+            "WS_ERR_UNEXPECTED_RSV_1"
+          );
+          cb(error);
+          return;
+        }
+        this._fin = (buf[0] & 128) === 128;
+        this._opcode = buf[0] & 15;
+        this._payloadLength = buf[1] & 127;
+        if (this._opcode === 0) {
+          if (compressed) {
+            const error = this.createError(
+              RangeError,
+              "RSV1 must be clear",
+              true,
+              1002,
+              "WS_ERR_UNEXPECTED_RSV_1"
+            );
+            cb(error);
+            return;
+          }
+          if (!this._fragmented) {
+            const error = this.createError(
+              RangeError,
+              "invalid opcode 0",
+              true,
+              1002,
+              "WS_ERR_INVALID_OPCODE"
+            );
+            cb(error);
+            return;
+          }
+          this._opcode = this._fragmented;
+        } else if (this._opcode === 1 || this._opcode === 2) {
+          if (this._fragmented) {
+            const error = this.createError(
+              RangeError,
+              `invalid opcode ${this._opcode}`,
+              true,
+              1002,
+              "WS_ERR_INVALID_OPCODE"
+            );
+            cb(error);
+            return;
+          }
+          this._compressed = compressed;
+        } else if (this._opcode > 7 && this._opcode < 11) {
+          if (!this._fin) {
+            const error = this.createError(
+              RangeError,
+              "FIN must be set",
+              true,
+              1002,
+              "WS_ERR_EXPECTED_FIN"
+            );
+            cb(error);
+            return;
+          }
+          if (compressed) {
+            const error = this.createError(
+              RangeError,
+              "RSV1 must be clear",
+              true,
+              1002,
+              "WS_ERR_UNEXPECTED_RSV_1"
+            );
+            cb(error);
+            return;
+          }
+          if (this._payloadLength > 125 || this._opcode === 8 && this._payloadLength === 1) {
+            const error = this.createError(
+              RangeError,
+              `invalid payload length ${this._payloadLength}`,
+              true,
+              1002,
+              "WS_ERR_INVALID_CONTROL_PAYLOAD_LENGTH"
+            );
+            cb(error);
+            return;
+          }
+        } else {
+          const error = this.createError(
+            RangeError,
+            `invalid opcode ${this._opcode}`,
+            true,
+            1002,
+            "WS_ERR_INVALID_OPCODE"
+          );
+          cb(error);
+          return;
+        }
+        if (!this._fin && !this._fragmented) this._fragmented = this._opcode;
+        this._masked = (buf[1] & 128) === 128;
+        if (this._isServer) {
+          if (!this._masked) {
+            const error = this.createError(
+              RangeError,
+              "MASK must be set",
+              true,
+              1002,
+              "WS_ERR_EXPECTED_MASK"
+            );
+            cb(error);
+            return;
+          }
+        } else if (this._masked) {
+          const error = this.createError(
+            RangeError,
+            "MASK must be clear",
+            true,
+            1002,
+            "WS_ERR_UNEXPECTED_MASK"
+          );
+          cb(error);
+          return;
+        }
+        if (this._payloadLength === 126) this._state = GET_PAYLOAD_LENGTH_16;
+        else if (this._payloadLength === 127) this._state = GET_PAYLOAD_LENGTH_64;
+        else this.haveLength(cb);
+      }
+      /**
+       * Gets extended payload length (7+16).
+       *
+       * @param {Function} cb Callback
+       * @private
+       */
+      getPayloadLength16(cb) {
+        if (this._bufferedBytes < 2) {
+          this._loop = false;
+          return;
+        }
+        this._payloadLength = this.consume(2).readUInt16BE(0);
+        this.haveLength(cb);
+      }
+      /**
+       * Gets extended payload length (7+64).
+       *
+       * @param {Function} cb Callback
+       * @private
+       */
+      getPayloadLength64(cb) {
+        if (this._bufferedBytes < 8) {
+          this._loop = false;
+          return;
+        }
+        const buf = this.consume(8);
+        const num = buf.readUInt32BE(0);
+        if (num > Math.pow(2, 53 - 32) - 1) {
+          const error = this.createError(
+            RangeError,
+            "Unsupported WebSocket frame: payload length > 2^53 - 1",
+            false,
+            1009,
+            "WS_ERR_UNSUPPORTED_DATA_PAYLOAD_LENGTH"
+          );
+          cb(error);
+          return;
+        }
+        this._payloadLength = num * Math.pow(2, 32) + buf.readUInt32BE(4);
+        this.haveLength(cb);
+      }
+      /**
+       * Payload length has been read.
+       *
+       * @param {Function} cb Callback
+       * @private
+       */
+      haveLength(cb) {
+        if (this._payloadLength && this._opcode < 8) {
+          this._totalPayloadLength += this._payloadLength;
+          if (this._totalPayloadLength > this._maxPayload && this._maxPayload > 0) {
+            const error = this.createError(
+              RangeError,
+              "Max payload size exceeded",
+              false,
+              1009,
+              "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH"
+            );
+            cb(error);
+            return;
+          }
+        }
+        if (this._masked) this._state = GET_MASK;
+        else this._state = GET_DATA;
+      }
+      /**
+       * Reads mask bytes.
+       *
+       * @private
+       */
+      getMask() {
+        if (this._bufferedBytes < 4) {
+          this._loop = false;
+          return;
+        }
+        this._mask = this.consume(4);
+        this._state = GET_DATA;
+      }
+      /**
+       * Reads data bytes.
+       *
+       * @param {Function} cb Callback
+       * @private
+       */
+      getData(cb) {
+        let data = EMPTY_BUFFER;
+        if (this._payloadLength) {
+          if (this._bufferedBytes < this._payloadLength) {
+            this._loop = false;
+            return;
+          }
+          data = this.consume(this._payloadLength);
+          if (this._masked && (this._mask[0] | this._mask[1] | this._mask[2] | this._mask[3]) !== 0) {
+            unmask(data, this._mask);
+          }
+        }
+        this._mask = void 0;
+        if (this._opcode > 7) {
+          this.controlMessage(data, cb);
+          return;
+        }
+        if (this._maxFragments > 0 && ++this._numFragments > this._maxFragments) {
+          const error = this.createError(
+            RangeError,
+            "Too many message fragments",
+            false,
+            1008,
+            "WS_ERR_TOO_MANY_BUFFERED_PARTS"
+          );
+          cb(error);
+          return;
+        }
+        if (this._compressed) {
+          this._state = INFLATING;
+          this.decompress(data, cb);
+          return;
+        }
+        if (data.length) {
+          this._messageLength = this._totalPayloadLength;
+          this._fragments.push(data);
+        }
+        this.dataMessage(cb);
+      }
+      /**
+       * Decompresses data.
+       *
+       * @param {Buffer} data Compressed data
+       * @param {Function} cb Callback
+       * @private
+       */
+      decompress(data, cb) {
+        const perMessageDeflate = this._extensions[PerMessageDeflate2.extensionName];
+        perMessageDeflate.decompress(data, this._fin, (err, buf) => {
+          if (err) return cb(err);
+          if (buf.length) {
+            this._messageLength += buf.length;
+            if (this._messageLength > this._maxPayload && this._maxPayload > 0) {
+              const error = this.createError(
+                RangeError,
+                "Max payload size exceeded",
+                false,
+                1009,
+                "WS_ERR_UNSUPPORTED_MESSAGE_LENGTH"
+              );
+              cb(error);
+              return;
+            }
+            this._fragments.push(buf);
+          }
+          this.dataMessage(cb);
+          if (this._state === GET_INFO) this.startLoop(cb);
+        });
+      }
+      /**
+       * Handles a data message.
+       *
+       * @param {Function} cb Callback
+       * @private
+       */
+      dataMessage(cb) {
+        if (!this._fin) {
+          this._state = GET_INFO;
+          return;
+        }
+        const messageLength = this._messageLength;
+        const fragments = this._fragments;
+        this._totalPayloadLength = 0;
+        this._messageLength = 0;
+        this._fragmented = 0;
+        this._numFragments = 0;
+        this._fragments = [];
+        if (this._opcode === 2) {
+          let data;
+          if (this._binaryType === "nodebuffer") {
+            data = concat(fragments, messageLength);
+          } else if (this._binaryType === "arraybuffer") {
+            data = toArrayBuffer(concat(fragments, messageLength));
+          } else if (this._binaryType === "blob") {
+            data = new Blob(fragments);
+          } else {
+            data = fragments;
+          }
+          if (this._allowSynchronousEvents) {
+            this.emit("message", data, true);
+            this._state = GET_INFO;
+          } else {
+            this._state = DEFER_EVENT;
+            setImmediate(() => {
+              this.emit("message", data, true);
+              this._state = GET_INFO;
+              this.startLoop(cb);
+            });
+          }
+        } else {
+          const buf = concat(fragments, messageLength);
+          if (!this._skipUTF8Validation && !isValidUTF8(buf)) {
+            const error = this.createError(
+              Error,
+              "invalid UTF-8 sequence",
+              true,
+              1007,
+              "WS_ERR_INVALID_UTF8"
+            );
+            cb(error);
+            return;
+          }
+          if (this._state === INFLATING || this._allowSynchronousEvents) {
+            this.emit("message", buf, false);
+            this._state = GET_INFO;
+          } else {
+            this._state = DEFER_EVENT;
+            setImmediate(() => {
+              this.emit("message", buf, false);
+              this._state = GET_INFO;
+              this.startLoop(cb);
+            });
+          }
+        }
+      }
+      /**
+       * Handles a control message.
+       *
+       * @param {Buffer} data Data to handle
+       * @return {(Error|RangeError|undefined)} A possible error
+       * @private
+       */
+      controlMessage(data, cb) {
+        if (this._opcode === 8) {
+          if (data.length === 0) {
+            this._loop = false;
+            this.emit("conclude", 1005, EMPTY_BUFFER);
+            this.end();
+          } else {
+            const code = data.readUInt16BE(0);
+            if (!isValidStatusCode(code)) {
+              const error = this.createError(
+                RangeError,
+                `invalid status code ${code}`,
+                true,
+                1002,
+                "WS_ERR_INVALID_CLOSE_CODE"
+              );
+              cb(error);
+              return;
+            }
+            const buf = new FastBuffer(
+              data.buffer,
+              data.byteOffset + 2,
+              data.length - 2
+            );
+            if (!this._skipUTF8Validation && !isValidUTF8(buf)) {
+              const error = this.createError(
+                Error,
+                "invalid UTF-8 sequence",
+                true,
+                1007,
+                "WS_ERR_INVALID_UTF8"
+              );
+              cb(error);
+              return;
+            }
+            this._loop = false;
+            this.emit("conclude", code, buf);
+            this.end();
+          }
+          this._state = GET_INFO;
+          return;
+        }
+        if (this._allowSynchronousEvents) {
+          this.emit(this._opcode === 9 ? "ping" : "pong", data);
+          this._state = GET_INFO;
+        } else {
+          this._state = DEFER_EVENT;
+          setImmediate(() => {
+            this.emit(this._opcode === 9 ? "ping" : "pong", data);
+            this._state = GET_INFO;
+            this.startLoop(cb);
+          });
+        }
+      }
+      /**
+       * Builds an error object.
+       *
+       * @param {function(new:Error|RangeError)} ErrorCtor The error constructor
+       * @param {String} message The error message
+       * @param {Boolean} prefix Specifies whether or not to add a default prefix to
+       *     `message`
+       * @param {Number} statusCode The status code
+       * @param {String} errorCode The exposed error code
+       * @return {(Error|RangeError)} The error
+       * @private
+       */
+      createError(ErrorCtor, message, prefix, statusCode, errorCode) {
+        this._loop = false;
+        this._errored = true;
+        const err = new ErrorCtor(
+          prefix ? `Invalid WebSocket frame: ${message}` : message
+        );
+        Error.captureStackTrace(err, this.createError);
+        err.code = errorCode;
+        err[kStatusCode] = statusCode;
+        return err;
+      }
+    };
+    module2.exports = Receiver2;
+  }
+});
+
+// node_modules/ws/lib/sender.js
+var require_sender = __commonJS({
+  "node_modules/ws/lib/sender.js"(exports2, module2) {
+    "use strict";
+    var { Duplex } = require("stream");
+    var { randomFillSync } = require("crypto");
+    var {
+      types: { isUint8Array }
+    } = require("util");
+    var PerMessageDeflate2 = require_permessage_deflate();
+    var { EMPTY_BUFFER, kWebSocket, NOOP } = require_constants();
+    var { isBlob, isValidStatusCode } = require_validation();
+    var { mask: applyMask, toBuffer } = require_buffer_util();
+    var kByteLength = /* @__PURE__ */ Symbol("kByteLength");
+    var maskBuffer = Buffer.alloc(4);
+    var RANDOM_POOL_SIZE = 8 * 1024;
+    var randomPool;
+    var randomPoolPointer = RANDOM_POOL_SIZE;
+    var DEFAULT2 = 0;
+    var DEFLATING = 1;
+    var GET_BLOB_DATA = 2;
+    var Sender2 = class _Sender {
+      /**
+       * Creates a Sender instance.
+       *
+       * @param {Duplex} socket The connection socket
+       * @param {Object} [extensions] An object containing the negotiated extensions
+       * @param {Function} [generateMask] The function used to generate the masking
+       *     key
+       */
+      constructor(socket, extensions, generateMask) {
+        this._extensions = extensions || {};
+        if (generateMask) {
+          this._generateMask = generateMask;
+          this._maskBuffer = Buffer.alloc(4);
+        }
+        this._socket = socket;
+        this._firstFragment = true;
+        this._compress = false;
+        this._bufferedBytes = 0;
+        this._queue = [];
+        this._state = DEFAULT2;
+        this.onerror = NOOP;
+        this[kWebSocket] = void 0;
+      }
+      /**
+       * Frames a piece of data according to the HyBi WebSocket protocol.
+       *
+       * @param {(Buffer|String)} data The data to frame
+       * @param {Object} options Options object
+       * @param {Boolean} [options.fin=false] Specifies whether or not to set the
+       *     FIN bit
+       * @param {Function} [options.generateMask] The function used to generate the
+       *     masking key
+       * @param {Boolean} [options.mask=false] Specifies whether or not to mask
+       *     `data`
+       * @param {Buffer} [options.maskBuffer] The buffer used to store the masking
+       *     key
+       * @param {Number} options.opcode The opcode
+       * @param {Boolean} [options.readOnly=false] Specifies whether `data` can be
+       *     modified
+       * @param {Boolean} [options.rsv1=false] Specifies whether or not to set the
+       *     RSV1 bit
+       * @return {(Buffer|String)[]} The framed data
+       * @public
+       */
+      static frame(data, options) {
+        let mask;
+        let merge = false;
+        let offset = 2;
+        let skipMasking = false;
+        if (options.mask) {
+          mask = options.maskBuffer || maskBuffer;
+          if (options.generateMask) {
+            options.generateMask(mask);
+          } else {
+            if (randomPoolPointer === RANDOM_POOL_SIZE) {
+              if (randomPool === void 0) {
+                randomPool = Buffer.alloc(RANDOM_POOL_SIZE);
+              }
+              randomFillSync(randomPool, 0, RANDOM_POOL_SIZE);
+              randomPoolPointer = 0;
+            }
+            mask[0] = randomPool[randomPoolPointer++];
+            mask[1] = randomPool[randomPoolPointer++];
+            mask[2] = randomPool[randomPoolPointer++];
+            mask[3] = randomPool[randomPoolPointer++];
+          }
+          skipMasking = (mask[0] | mask[1] | mask[2] | mask[3]) === 0;
+          offset = 6;
+        }
+        let dataLength;
+        if (typeof data === "string") {
+          if ((!options.mask || skipMasking) && options[kByteLength] !== void 0) {
+            dataLength = options[kByteLength];
+          } else {
+            data = Buffer.from(data);
+            dataLength = data.length;
+          }
+        } else {
+          dataLength = data.length;
+          merge = options.mask && options.readOnly && !skipMasking;
+        }
+        let payloadLength = dataLength;
+        if (dataLength >= 65536) {
+          offset += 8;
+          payloadLength = 127;
+        } else if (dataLength > 125) {
+          offset += 2;
+          payloadLength = 126;
+        }
+        const target = Buffer.allocUnsafe(merge ? dataLength + offset : offset);
+        target[0] = options.fin ? options.opcode | 128 : options.opcode;
+        if (options.rsv1) target[0] |= 64;
+        target[1] = payloadLength;
+        if (payloadLength === 126) {
+          target.writeUInt16BE(dataLength, 2);
+        } else if (payloadLength === 127) {
+          target[2] = target[3] = 0;
+          target.writeUIntBE(dataLength, 4, 6);
+        }
+        if (!options.mask) {
+          return dataLength ? [target, data] : [target];
+        }
+        target[1] |= 128;
+        target[offset - 4] = mask[0];
+        target[offset - 3] = mask[1];
+        target[offset - 2] = mask[2];
+        target[offset - 1] = mask[3];
+        if (!dataLength) return [target];
+        if (skipMasking) return [target, data];
+        if (merge) {
+          applyMask(data, mask, target, offset, dataLength);
+          return [target];
+        }
+        applyMask(data, mask, data, 0, dataLength);
+        return [target, data];
+      }
+      /**
+       * Sends a close message to the other peer.
+       *
+       * @param {Number} [code] The status code component of the body
+       * @param {(String|Buffer)} [data] The message component of the body
+       * @param {Boolean} [mask=false] Specifies whether or not to mask the message
+       * @param {Function} [cb] Callback
+       * @public
+       */
+      close(code, data, mask, cb) {
+        let buf;
+        if (code === void 0) {
+          buf = EMPTY_BUFFER;
+        } else if (typeof code !== "number" || !isValidStatusCode(code)) {
+          throw new TypeError("First argument must be a valid error code number");
+        } else if (data === void 0 || !data.length) {
+          buf = Buffer.allocUnsafe(2);
+          buf.writeUInt16BE(code, 0);
+        } else {
+          const length = Buffer.byteLength(data);
+          if (length > 123) {
+            throw new RangeError("The message must not be greater than 123 bytes");
+          }
+          buf = Buffer.allocUnsafe(2 + length);
+          buf.writeUInt16BE(code, 0);
+          if (typeof data === "string") {
+            buf.write(data, 2);
+          } else if (isUint8Array(data)) {
+            buf.set(data, 2);
+          } else {
+            throw new TypeError("Second argument must be a string or a Uint8Array");
+          }
+        }
+        const options = {
+          [kByteLength]: buf.length,
+          fin: true,
+          generateMask: this._generateMask,
+          mask,
+          maskBuffer: this._maskBuffer,
+          opcode: 8,
+          readOnly: false,
+          rsv1: false
+        };
+        if (this._state !== DEFAULT2) {
+          this.enqueue([this.dispatch, buf, false, options, cb]);
+        } else {
+          this.sendFrame(_Sender.frame(buf, options), cb);
+        }
+      }
+      /**
+       * Sends a ping message to the other peer.
+       *
+       * @param {*} data The message to send
+       * @param {Boolean} [mask=false] Specifies whether or not to mask `data`
+       * @param {Function} [cb] Callback
+       * @public
+       */
+      ping(data, mask, cb) {
+        let byteLength;
+        let readOnly;
+        if (typeof data === "string") {
+          byteLength = Buffer.byteLength(data);
+          readOnly = false;
+        } else if (isBlob(data)) {
+          byteLength = data.size;
+          readOnly = false;
+        } else {
+          data = toBuffer(data);
+          byteLength = data.length;
+          readOnly = toBuffer.readOnly;
+        }
+        if (byteLength > 125) {
+          throw new RangeError("The data size must not be greater than 125 bytes");
+        }
+        const options = {
+          [kByteLength]: byteLength,
+          fin: true,
+          generateMask: this._generateMask,
+          mask,
+          maskBuffer: this._maskBuffer,
+          opcode: 9,
+          readOnly,
+          rsv1: false
+        };
+        if (isBlob(data)) {
+          if (this._state !== DEFAULT2) {
+            this.enqueue([this.getBlobData, data, false, options, cb]);
+          } else {
+            this.getBlobData(data, false, options, cb);
+          }
+        } else if (this._state !== DEFAULT2) {
+          this.enqueue([this.dispatch, data, false, options, cb]);
+        } else {
+          this.sendFrame(_Sender.frame(data, options), cb);
+        }
+      }
+      /**
+       * Sends a pong message to the other peer.
+       *
+       * @param {*} data The message to send
+       * @param {Boolean} [mask=false] Specifies whether or not to mask `data`
+       * @param {Function} [cb] Callback
+       * @public
+       */
+      pong(data, mask, cb) {
+        let byteLength;
+        let readOnly;
+        if (typeof data === "string") {
+          byteLength = Buffer.byteLength(data);
+          readOnly = false;
+        } else if (isBlob(data)) {
+          byteLength = data.size;
+          readOnly = false;
+        } else {
+          data = toBuffer(data);
+          byteLength = data.length;
+          readOnly = toBuffer.readOnly;
+        }
+        if (byteLength > 125) {
+          throw new RangeError("The data size must not be greater than 125 bytes");
+        }
+        const options = {
+          [kByteLength]: byteLength,
+          fin: true,
+          generateMask: this._generateMask,
+          mask,
+          maskBuffer: this._maskBuffer,
+          opcode: 10,
+          readOnly,
+          rsv1: false
+        };
+        if (isBlob(data)) {
+          if (this._state !== DEFAULT2) {
+            this.enqueue([this.getBlobData, data, false, options, cb]);
+          } else {
+            this.getBlobData(data, false, options, cb);
+          }
+        } else if (this._state !== DEFAULT2) {
+          this.enqueue([this.dispatch, data, false, options, cb]);
+        } else {
+          this.sendFrame(_Sender.frame(data, options), cb);
+        }
+      }
+      /**
+       * Sends a data message to the other peer.
+       *
+       * @param {*} data The message to send
+       * @param {Object} options Options object
+       * @param {Boolean} [options.binary=false] Specifies whether `data` is binary
+       *     or text
+       * @param {Boolean} [options.compress=false] Specifies whether or not to
+       *     compress `data`
+       * @param {Boolean} [options.fin=false] Specifies whether the fragment is the
+       *     last one
+       * @param {Boolean} [options.mask=false] Specifies whether or not to mask
+       *     `data`
+       * @param {Function} [cb] Callback
+       * @public
+       */
+      send(data, options, cb) {
+        const perMessageDeflate = this._extensions[PerMessageDeflate2.extensionName];
+        let opcode = options.binary ? 2 : 1;
+        let rsv1 = options.compress;
+        let byteLength;
+        let readOnly;
+        if (typeof data === "string") {
+          byteLength = Buffer.byteLength(data);
+          readOnly = false;
+        } else if (isBlob(data)) {
+          byteLength = data.size;
+          readOnly = false;
+        } else {
+          data = toBuffer(data);
+          byteLength = data.length;
+          readOnly = toBuffer.readOnly;
+        }
+        if (this._firstFragment) {
+          this._firstFragment = false;
+          if (rsv1 && perMessageDeflate && perMessageDeflate.params[perMessageDeflate._isServer ? "server_no_context_takeover" : "client_no_context_takeover"]) {
+            rsv1 = byteLength >= perMessageDeflate._threshold;
+          }
+          this._compress = rsv1;
+        } else {
+          rsv1 = false;
+          opcode = 0;
+        }
+        if (options.fin) this._firstFragment = true;
+        const opts = {
+          [kByteLength]: byteLength,
+          fin: options.fin,
+          generateMask: this._generateMask,
+          mask: options.mask,
+          maskBuffer: this._maskBuffer,
+          opcode,
+          readOnly,
+          rsv1
+        };
+        if (isBlob(data)) {
+          if (this._state !== DEFAULT2) {
+            this.enqueue([this.getBlobData, data, this._compress, opts, cb]);
+          } else {
+            this.getBlobData(data, this._compress, opts, cb);
+          }
+        } else if (this._state !== DEFAULT2) {
+          this.enqueue([this.dispatch, data, this._compress, opts, cb]);
+        } else {
+          this.dispatch(data, this._compress, opts, cb);
+        }
+      }
+      /**
+       * Gets the contents of a blob as binary data.
+       *
+       * @param {Blob} blob The blob
+       * @param {Boolean} [compress=false] Specifies whether or not to compress
+       *     the data
+       * @param {Object} options Options object
+       * @param {Boolean} [options.fin=false] Specifies whether or not to set the
+       *     FIN bit
+       * @param {Function} [options.generateMask] The function used to generate the
+       *     masking key
+       * @param {Boolean} [options.mask=false] Specifies whether or not to mask
+       *     `data`
+       * @param {Buffer} [options.maskBuffer] The buffer used to store the masking
+       *     key
+       * @param {Number} options.opcode The opcode
+       * @param {Boolean} [options.readOnly=false] Specifies whether `data` can be
+       *     modified
+       * @param {Boolean} [options.rsv1=false] Specifies whether or not to set the
+       *     RSV1 bit
+       * @param {Function} [cb] Callback
+       * @private
+       */
+      getBlobData(blob, compress, options, cb) {
+        this._bufferedBytes += options[kByteLength];
+        this._state = GET_BLOB_DATA;
+        blob.arrayBuffer().then((arrayBuffer) => {
+          if (this._socket.destroyed) {
+            const err = new Error(
+              "The socket was closed while the blob was being read"
+            );
+            process.nextTick(callCallbacks, this, err, cb);
+            return;
+          }
+          this._bufferedBytes -= options[kByteLength];
+          const data = toBuffer(arrayBuffer);
+          if (!compress) {
+            this._state = DEFAULT2;
+            this.sendFrame(_Sender.frame(data, options), cb);
+            this.dequeue();
+          } else {
+            this.dispatch(data, compress, options, cb);
+          }
+        }).catch((err) => {
+          process.nextTick(onError, this, err, cb);
+        });
+      }
+      /**
+       * Dispatches a message.
+       *
+       * @param {(Buffer|String)} data The message to send
+       * @param {Boolean} [compress=false] Specifies whether or not to compress
+       *     `data`
+       * @param {Object} options Options object
+       * @param {Boolean} [options.fin=false] Specifies whether or not to set the
+       *     FIN bit
+       * @param {Function} [options.generateMask] The function used to generate the
+       *     masking key
+       * @param {Boolean} [options.mask=false] Specifies whether or not to mask
+       *     `data`
+       * @param {Buffer} [options.maskBuffer] The buffer used to store the masking
+       *     key
+       * @param {Number} options.opcode The opcode
+       * @param {Boolean} [options.readOnly=false] Specifies whether `data` can be
+       *     modified
+       * @param {Boolean} [options.rsv1=false] Specifies whether or not to set the
+       *     RSV1 bit
+       * @param {Function} [cb] Callback
+       * @private
+       */
+      dispatch(data, compress, options, cb) {
+        if (!compress) {
+          this.sendFrame(_Sender.frame(data, options), cb);
+          return;
+        }
+        const perMessageDeflate = this._extensions[PerMessageDeflate2.extensionName];
+        this._bufferedBytes += options[kByteLength];
+        this._state = DEFLATING;
+        perMessageDeflate.compress(data, options.fin, (_, buf) => {
+          if (this._socket.destroyed) {
+            const err = new Error(
+              "The socket was closed while data was being compressed"
+            );
+            callCallbacks(this, err, cb);
+            return;
+          }
+          this._bufferedBytes -= options[kByteLength];
+          this._state = DEFAULT2;
+          options.readOnly = false;
+          this.sendFrame(_Sender.frame(buf, options), cb);
+          this.dequeue();
+        });
+      }
+      /**
+       * Executes queued send operations.
+       *
+       * @private
+       */
+      dequeue() {
+        while (this._state === DEFAULT2 && this._queue.length) {
+          const params2 = this._queue.shift();
+          this._bufferedBytes -= params2[3][kByteLength];
+          Reflect.apply(params2[0], this, params2.slice(1));
+        }
+      }
+      /**
+       * Enqueues a send operation.
+       *
+       * @param {Array} params Send operation parameters.
+       * @private
+       */
+      enqueue(params2) {
+        this._bufferedBytes += params2[3][kByteLength];
+        this._queue.push(params2);
+      }
+      /**
+       * Sends a frame.
+       *
+       * @param {(Buffer | String)[]} list The frame to send
+       * @param {Function} [cb] Callback
+       * @private
+       */
+      sendFrame(list, cb) {
+        if (list.length === 2) {
+          this._socket.cork();
+          this._socket.write(list[0]);
+          this._socket.write(list[1], cb);
+          this._socket.uncork();
+        } else {
+          this._socket.write(list[0], cb);
+        }
+      }
+    };
+    module2.exports = Sender2;
+    function callCallbacks(sender, err, cb) {
+      if (typeof cb === "function") cb(err);
+      for (let i = 0; i < sender._queue.length; i++) {
+        const params2 = sender._queue[i];
+        const callback = params2[params2.length - 1];
+        if (typeof callback === "function") callback(err);
+      }
+    }
+    function onError(sender, err, cb) {
+      callCallbacks(sender, err, cb);
+      sender.onerror(err);
+    }
+  }
+});
+
+// node_modules/ws/lib/event-target.js
+var require_event_target = __commonJS({
+  "node_modules/ws/lib/event-target.js"(exports2, module2) {
+    "use strict";
+    var { kForOnEventAttribute, kListener } = require_constants();
+    var kCode = /* @__PURE__ */ Symbol("kCode");
+    var kData = /* @__PURE__ */ Symbol("kData");
+    var kError = /* @__PURE__ */ Symbol("kError");
+    var kMessage = /* @__PURE__ */ Symbol("kMessage");
+    var kReason = /* @__PURE__ */ Symbol("kReason");
+    var kTarget = /* @__PURE__ */ Symbol("kTarget");
+    var kType = /* @__PURE__ */ Symbol("kType");
+    var kWasClean = /* @__PURE__ */ Symbol("kWasClean");
+    var Event = class {
+      /**
+       * Create a new `Event`.
+       *
+       * @param {String} type The name of the event
+       * @throws {TypeError} If the `type` argument is not specified
+       */
+      constructor(type) {
+        this[kTarget] = null;
+        this[kType] = type;
+      }
+      /**
+       * @type {*}
+       */
+      get target() {
+        return this[kTarget];
+      }
+      /**
+       * @type {String}
+       */
+      get type() {
+        return this[kType];
+      }
+    };
+    Object.defineProperty(Event.prototype, "target", { enumerable: true });
+    Object.defineProperty(Event.prototype, "type", { enumerable: true });
+    var CloseEvent = class extends Event {
+      /**
+       * Create a new `CloseEvent`.
+       *
+       * @param {String} type The name of the event
+       * @param {Object} [options] A dictionary object that allows for setting
+       *     attributes via object members of the same name
+       * @param {Number} [options.code=0] The status code explaining why the
+       *     connection was closed
+       * @param {String} [options.reason=''] A human-readable string explaining why
+       *     the connection was closed
+       * @param {Boolean} [options.wasClean=false] Indicates whether or not the
+       *     connection was cleanly closed
+       */
+      constructor(type, options = {}) {
+        super(type);
+        this[kCode] = options.code === void 0 ? 0 : options.code;
+        this[kReason] = options.reason === void 0 ? "" : options.reason;
+        this[kWasClean] = options.wasClean === void 0 ? false : options.wasClean;
+      }
+      /**
+       * @type {Number}
+       */
+      get code() {
+        return this[kCode];
+      }
+      /**
+       * @type {String}
+       */
+      get reason() {
+        return this[kReason];
+      }
+      /**
+       * @type {Boolean}
+       */
+      get wasClean() {
+        return this[kWasClean];
+      }
+    };
+    Object.defineProperty(CloseEvent.prototype, "code", { enumerable: true });
+    Object.defineProperty(CloseEvent.prototype, "reason", { enumerable: true });
+    Object.defineProperty(CloseEvent.prototype, "wasClean", { enumerable: true });
+    var ErrorEvent = class extends Event {
+      /**
+       * Create a new `ErrorEvent`.
+       *
+       * @param {String} type The name of the event
+       * @param {Object} [options] A dictionary object that allows for setting
+       *     attributes via object members of the same name
+       * @param {*} [options.error=null] The error that generated this event
+       * @param {String} [options.message=''] The error message
+       */
+      constructor(type, options = {}) {
+        super(type);
+        this[kError] = options.error === void 0 ? null : options.error;
+        this[kMessage] = options.message === void 0 ? "" : options.message;
+      }
+      /**
+       * @type {*}
+       */
+      get error() {
+        return this[kError];
+      }
+      /**
+       * @type {String}
+       */
+      get message() {
+        return this[kMessage];
+      }
+    };
+    Object.defineProperty(ErrorEvent.prototype, "error", { enumerable: true });
+    Object.defineProperty(ErrorEvent.prototype, "message", { enumerable: true });
+    var MessageEvent = class extends Event {
+      /**
+       * Create a new `MessageEvent`.
+       *
+       * @param {String} type The name of the event
+       * @param {Object} [options] A dictionary object that allows for setting
+       *     attributes via object members of the same name
+       * @param {*} [options.data=null] The message content
+       */
+      constructor(type, options = {}) {
+        super(type);
+        this[kData] = options.data === void 0 ? null : options.data;
+      }
+      /**
+       * @type {*}
+       */
+      get data() {
+        return this[kData];
+      }
+    };
+    Object.defineProperty(MessageEvent.prototype, "data", { enumerable: true });
+    var EventTarget = {
+      /**
+       * Register an event listener.
+       *
+       * @param {String} type A string representing the event type to listen for
+       * @param {(Function|Object)} handler The listener to add
+       * @param {Object} [options] An options object specifies characteristics about
+       *     the event listener
+       * @param {Boolean} [options.once=false] A `Boolean` indicating that the
+       *     listener should be invoked at most once after being added. If `true`,
+       *     the listener would be automatically removed when invoked.
+       * @public
+       */
+      addEventListener(type, handler, options = {}) {
+        for (const listener of this.listeners(type)) {
+          if (!options[kForOnEventAttribute] && listener[kListener] === handler && !listener[kForOnEventAttribute]) {
+            return;
+          }
+        }
+        let wrapper;
+        if (type === "message") {
+          wrapper = function onMessage(data, isBinary) {
+            const event = new MessageEvent("message", {
+              data: isBinary ? data : data.toString()
+            });
+            event[kTarget] = this;
+            callListener(handler, this, event);
+          };
+        } else if (type === "close") {
+          wrapper = function onClose(code, message) {
+            const event = new CloseEvent("close", {
+              code,
+              reason: message.toString(),
+              wasClean: this._closeFrameReceived && this._closeFrameSent
+            });
+            event[kTarget] = this;
+            callListener(handler, this, event);
+          };
+        } else if (type === "error") {
+          wrapper = function onError(error) {
+            const event = new ErrorEvent("error", {
+              error,
+              message: error.message
+            });
+            event[kTarget] = this;
+            callListener(handler, this, event);
+          };
+        } else if (type === "open") {
+          wrapper = function onOpen() {
+            const event = new Event("open");
+            event[kTarget] = this;
+            callListener(handler, this, event);
+          };
+        } else {
+          return;
+        }
+        wrapper[kForOnEventAttribute] = !!options[kForOnEventAttribute];
+        wrapper[kListener] = handler;
+        if (options.once) {
+          this.once(type, wrapper);
+        } else {
+          this.on(type, wrapper);
+        }
+      },
+      /**
+       * Remove an event listener.
+       *
+       * @param {String} type A string representing the event type to remove
+       * @param {(Function|Object)} handler The listener to remove
+       * @public
+       */
+      removeEventListener(type, handler) {
+        for (const listener of this.listeners(type)) {
+          if (listener[kListener] === handler && !listener[kForOnEventAttribute]) {
+            this.removeListener(type, listener);
+            break;
+          }
+        }
+      }
+    };
+    module2.exports = {
+      CloseEvent,
+      ErrorEvent,
+      Event,
+      EventTarget,
+      MessageEvent
+    };
+    function callListener(listener, thisArg, event) {
+      if (typeof listener === "object" && listener.handleEvent) {
+        listener.handleEvent.call(listener, event);
+      } else {
+        listener.call(thisArg, event);
+      }
+    }
+  }
+});
+
+// node_modules/ws/lib/extension.js
+var require_extension = __commonJS({
+  "node_modules/ws/lib/extension.js"(exports2, module2) {
+    "use strict";
+    var { tokenChars } = require_validation();
+    function push(dest, name, elem) {
+      if (dest[name] === void 0) dest[name] = [elem];
+      else dest[name].push(elem);
+    }
+    function parse(header) {
+      const offers = /* @__PURE__ */ Object.create(null);
+      let params2 = /* @__PURE__ */ Object.create(null);
+      let mustUnescape = false;
+      let isEscaping = false;
+      let inQuotes = false;
+      let extensionName;
+      let paramName;
+      let start = -1;
+      let code = -1;
+      let end = -1;
+      let i = 0;
+      for (; i < header.length; i++) {
+        code = header.charCodeAt(i);
+        if (extensionName === void 0) {
+          if (end === -1 && tokenChars[code] === 1) {
+            if (start === -1) start = i;
+          } else if (i !== 0 && (code === 32 || code === 9)) {
+            if (end === -1 && start !== -1) end = i;
+          } else if (code === 59 || code === 44) {
+            if (start === -1) {
+              throw new SyntaxError(`Unexpected character at index ${i}`);
+            }
+            if (end === -1) end = i;
+            const name = header.slice(start, end);
+            if (code === 44) {
+              push(offers, name, params2);
+              params2 = /* @__PURE__ */ Object.create(null);
+            } else {
+              extensionName = name;
+            }
+            start = end = -1;
+          } else {
+            throw new SyntaxError(`Unexpected character at index ${i}`);
+          }
+        } else if (paramName === void 0) {
+          if (end === -1 && tokenChars[code] === 1) {
+            if (start === -1) start = i;
+          } else if (code === 32 || code === 9) {
+            if (end === -1 && start !== -1) end = i;
+          } else if (code === 59 || code === 44) {
+            if (start === -1) {
+              throw new SyntaxError(`Unexpected character at index ${i}`);
+            }
+            if (end === -1) end = i;
+            push(params2, header.slice(start, end), true);
+            if (code === 44) {
+              push(offers, extensionName, params2);
+              params2 = /* @__PURE__ */ Object.create(null);
+              extensionName = void 0;
+            }
+            start = end = -1;
+          } else if (code === 61 && start !== -1 && end === -1) {
+            paramName = header.slice(start, i);
+            start = end = -1;
+          } else {
+            throw new SyntaxError(`Unexpected character at index ${i}`);
+          }
+        } else {
+          if (isEscaping) {
+            if (tokenChars[code] !== 1) {
+              throw new SyntaxError(`Unexpected character at index ${i}`);
+            }
+            if (start === -1) start = i;
+            else if (!mustUnescape) mustUnescape = true;
+            isEscaping = false;
+          } else if (inQuotes) {
+            if (tokenChars[code] === 1) {
+              if (start === -1) start = i;
+            } else if (code === 34 && start !== -1) {
+              inQuotes = false;
+              end = i;
+            } else if (code === 92) {
+              isEscaping = true;
+            } else {
+              throw new SyntaxError(`Unexpected character at index ${i}`);
+            }
+          } else if (code === 34 && header.charCodeAt(i - 1) === 61) {
+            inQuotes = true;
+          } else if (end === -1 && tokenChars[code] === 1) {
+            if (start === -1) start = i;
+          } else if (start !== -1 && (code === 32 || code === 9)) {
+            if (end === -1) end = i;
+          } else if (code === 59 || code === 44) {
+            if (start === -1) {
+              throw new SyntaxError(`Unexpected character at index ${i}`);
+            }
+            if (end === -1) end = i;
+            let value = header.slice(start, end);
+            if (mustUnescape) {
+              value = value.replace(/\\/g, "");
+              mustUnescape = false;
+            }
+            push(params2, paramName, value);
+            if (code === 44) {
+              push(offers, extensionName, params2);
+              params2 = /* @__PURE__ */ Object.create(null);
+              extensionName = void 0;
+            }
+            paramName = void 0;
+            start = end = -1;
+          } else {
+            throw new SyntaxError(`Unexpected character at index ${i}`);
+          }
+        }
+      }
+      if (start === -1 || inQuotes || code === 32 || code === 9) {
+        throw new SyntaxError("Unexpected end of input");
+      }
+      if (end === -1) end = i;
+      const token = header.slice(start, end);
+      if (extensionName === void 0) {
+        push(offers, token, params2);
+      } else {
+        if (paramName === void 0) {
+          push(params2, token, true);
+        } else if (mustUnescape) {
+          push(params2, paramName, token.replace(/\\/g, ""));
+        } else {
+          push(params2, paramName, token);
+        }
+        push(offers, extensionName, params2);
+      }
+      return offers;
+    }
+    function format(extensions) {
+      return Object.keys(extensions).map((extension2) => {
+        let configurations = extensions[extension2];
+        if (!Array.isArray(configurations)) configurations = [configurations];
+        return configurations.map((params2) => {
+          return [extension2].concat(
+            Object.keys(params2).map((k) => {
+              let values = params2[k];
+              if (!Array.isArray(values)) values = [values];
+              return values.map((v) => v === true ? k : `${k}=${v}`).join("; ");
+            })
+          ).join("; ");
+        }).join(", ");
+      }).join(", ");
+    }
+    module2.exports = { format, parse };
+  }
+});
+
+// node_modules/ws/lib/websocket.js
+var require_websocket = __commonJS({
+  "node_modules/ws/lib/websocket.js"(exports2, module2) {
+    "use strict";
+    var EventEmitter = require("events");
+    var https = require("https");
+    var http2 = require("http");
+    var net = require("net");
+    var querystring = require("querystring");
+    var tls = require("tls");
+    var { randomBytes: randomBytes5, createHash: createHash2 } = require("crypto");
+    var { Duplex, Readable } = require("stream");
+    var { URL: URL2 } = require("url");
+    var PerMessageDeflate2 = require_permessage_deflate();
+    var Receiver2 = require_receiver();
+    var Sender2 = require_sender();
+    var { isBlob } = require_validation();
+    var {
+      BINARY_TYPES,
+      CLOSE_TIMEOUT,
+      EMPTY_BUFFER,
+      GUID,
+      kForOnEventAttribute,
+      kListener,
+      kStatusCode,
+      kWebSocket,
+      NOOP
+    } = require_constants();
+    var {
+      EventTarget: { addEventListener, removeEventListener }
+    } = require_event_target();
+    var { format, parse } = require_extension();
+    var { toBuffer } = require_buffer_util();
+    var kAborted = /* @__PURE__ */ Symbol("kAborted");
+    var protocolVersions = [8, 13];
+    var readyStates = ["CONNECTING", "OPEN", "CLOSING", "CLOSED"];
+    var subprotocolRegex = /^[!#$%&'*+\-.0-9A-Z^_`|a-z~]+$/;
+    var WebSocket2 = class _WebSocket extends EventEmitter {
+      /**
+       * Create a new `WebSocket`.
+       *
+       * @param {(String|URL)} address The URL to which to connect
+       * @param {(String|String[])} [protocols] The subprotocols
+       * @param {Object} [options] Connection options
+       */
+      constructor(address, protocols, options) {
+        super();
+        this._binaryType = BINARY_TYPES[0];
+        this._closeCode = 1006;
+        this._closeFrameReceived = false;
+        this._closeFrameSent = false;
+        this._closeMessage = EMPTY_BUFFER;
+        this._closeTimer = null;
+        this._errorEmitted = false;
+        this._extensions = {};
+        this._paused = false;
+        this._protocol = "";
+        this._readyState = _WebSocket.CONNECTING;
+        this._receiver = null;
+        this._sender = null;
+        this._socket = null;
+        if (address !== null) {
+          this._bufferedAmount = 0;
+          this._isServer = false;
+          this._redirects = 0;
+          if (protocols === void 0) {
+            if (!options || options.protocols === void 0) {
+              protocols = [];
+            } else if (Array.isArray(options.protocols)) {
+              protocols = options.protocols;
+            } else {
+              protocols = [options.protocols];
+            }
+          } else if (!Array.isArray(protocols)) {
+            if (typeof protocols === "object" && protocols !== null) {
+              options = protocols;
+              if (options.protocols === void 0) {
+                protocols = [];
+              } else if (Array.isArray(options.protocols)) {
+                protocols = options.protocols;
+              } else {
+                protocols = [options.protocols];
+              }
+            } else {
+              protocols = [protocols];
+            }
+          }
+          options = initAsClient(this, address, protocols, options);
+        } else {
+          this._isServer = true;
+        }
+        if (options.autoPong) {
+          this._autoPong = true;
+          this._autoPongComplete = () => autoPongComplete(this);
+          this._pendingAutoPongs = 0;
+          this._maxPendingAutoPongs = options.maxPendingAutoPongs | 0;
+        }
+        this._closeTimeout = options.closeTimeout;
+      }
+      /**
+       * For historical reasons, the custom "nodebuffer" type is used by the default
+       * instead of "blob".
+       *
+       * @type {String}
+       */
+      get binaryType() {
+        return this._binaryType;
+      }
+      set binaryType(type) {
+        if (!BINARY_TYPES.includes(type)) return;
+        this._binaryType = type;
+        if (this._receiver) this._receiver._binaryType = type;
+      }
+      /**
+       * @type {Number}
+       */
+      get bufferedAmount() {
+        if (!this._socket) return this._bufferedAmount;
+        return this._socket._writableState.length + this._sender._bufferedBytes;
+      }
+      /**
+       * @type {String}
+       */
+      get extensions() {
+        return Object.keys(this._extensions).join();
+      }
+      /**
+       * @type {Boolean}
+       */
+      get isPaused() {
+        return this._paused;
+      }
+      /**
+       * @type {Function}
+       */
+      /* istanbul ignore next */
+      get onclose() {
+        return null;
+      }
+      /**
+       * @type {Function}
+       */
+      /* istanbul ignore next */
+      get onerror() {
+        return null;
+      }
+      /**
+       * @type {Function}
+       */
+      /* istanbul ignore next */
+      get onopen() {
+        return null;
+      }
+      /**
+       * @type {Function}
+       */
+      /* istanbul ignore next */
+      get onmessage() {
+        return null;
+      }
+      /**
+       * @type {String}
+       */
+      get protocol() {
+        return this._protocol;
+      }
+      /**
+       * @type {Number}
+       */
+      get readyState() {
+        return this._readyState;
+      }
+      /**
+       * @type {String}
+       */
+      get url() {
+        return this._url;
+      }
+      /**
+       * Set up the socket and the internal resources.
+       *
+       * @param {Duplex} socket The network socket between the server and client
+       * @param {Buffer} head The first packet of the upgraded stream
+       * @param {Object} options Options object
+       * @param {Boolean} [options.allowSynchronousEvents=false] Specifies whether
+       *     any of the `'message'`, `'ping'`, and `'pong'` events can be emitted
+       *     multiple times in the same tick
+       * @param {Function} [options.generateMask] The function used to generate the
+       *     masking key
+       * @param {Number} [options.maxBufferedChunks=0] The maximum number of
+       *     buffered data chunks
+       * @param {Number} [options.maxFragments=0] The maximum number of message
+       *     fragments
+       * @param {Number} [options.maxPayload=0] The maximum allowed message size
+       * @param {Boolean} [options.skipUTF8Validation=false] Specifies whether or
+       *     not to skip UTF-8 validation for text and close messages
+       * @private
+       */
+      setSocket(socket, head, options) {
+        const receiver = new Receiver2({
+          allowSynchronousEvents: options.allowSynchronousEvents,
+          binaryType: this.binaryType,
+          extensions: this._extensions,
+          isServer: this._isServer,
+          maxBufferedChunks: options.maxBufferedChunks,
+          maxFragments: options.maxFragments,
+          maxPayload: options.maxPayload,
+          skipUTF8Validation: options.skipUTF8Validation
+        });
+        const sender = new Sender2(socket, this._extensions, options.generateMask);
+        this._receiver = receiver;
+        this._sender = sender;
+        this._socket = socket;
+        receiver[kWebSocket] = this;
+        sender[kWebSocket] = this;
+        socket[kWebSocket] = this;
+        receiver.on("conclude", receiverOnConclude);
+        receiver.on("drain", receiverOnDrain);
+        receiver.on("error", receiverOnError);
+        receiver.on("message", receiverOnMessage);
+        receiver.on("ping", receiverOnPing);
+        receiver.on("pong", receiverOnPong);
+        sender.onerror = senderOnError;
+        if (socket.setTimeout) socket.setTimeout(0);
+        if (socket.setNoDelay) socket.setNoDelay();
+        if (head.length > 0) socket.unshift(head);
+        socket.on("close", socketOnClose);
+        socket.on("data", socketOnData);
+        socket.on("end", socketOnEnd);
+        socket.on("error", socketOnError);
+        this._readyState = _WebSocket.OPEN;
+        this.emit("open");
+      }
+      /**
+       * Emit the `'close'` event.
+       *
+       * @private
+       */
+      emitClose() {
+        if (!this._socket) {
+          this._readyState = _WebSocket.CLOSED;
+          this.emit("close", this._closeCode, this._closeMessage);
+          return;
+        }
+        if (this._extensions[PerMessageDeflate2.extensionName]) {
+          this._extensions[PerMessageDeflate2.extensionName].cleanup();
+        }
+        this._receiver.removeAllListeners();
+        this._readyState = _WebSocket.CLOSED;
+        this.emit("close", this._closeCode, this._closeMessage);
+      }
+      /**
+       * Start a closing handshake.
+       *
+       *          +----------+   +-----------+   +----------+
+       *     - - -|ws.close()|-->|close frame|-->|ws.close()|- - -
+       *    |     +----------+   +-----------+   +----------+     |
+       *          +----------+   +-----------+         |
+       * CLOSING  |ws.close()|<--|close frame|<--+-----+       CLOSING
+       *          +----------+   +-----------+   |
+       *    |           |                        |   +---+        |
+       *                +------------------------+-->|fin| - - - -
+       *    |         +---+                      |   +---+
+       *     - - - - -|fin|<---------------------+
+       *              +---+
+       *
+       * @param {Number} [code] Status code explaining why the connection is closing
+       * @param {(String|Buffer)} [data] The reason why the connection is
+       *     closing
+       * @public
+       */
+      close(code, data) {
+        if (this.readyState === _WebSocket.CLOSED) return;
+        if (this.readyState === _WebSocket.CONNECTING) {
+          const msg = "WebSocket was closed before the connection was established";
+          abortHandshake(this, this._req, msg);
+          return;
+        }
+        if (this.readyState === _WebSocket.CLOSING) {
+          if (this._closeFrameSent && (this._closeFrameReceived || this._receiver._writableState.errorEmitted)) {
+            this._socket.end();
+          }
+          return;
+        }
+        this._sender.close(code, data, !this._isServer, (err) => {
+          if (err) return;
+          this._closeFrameSent = true;
+          if (this._closeFrameReceived || this._receiver._writableState.errorEmitted) {
+            this._socket.end();
+          }
+        });
+        this._readyState = _WebSocket.CLOSING;
+        setCloseTimer(this);
+      }
+      /**
+       * Pause the socket.
+       *
+       * @public
+       */
+      pause() {
+        if (this.readyState === _WebSocket.CONNECTING || this.readyState === _WebSocket.CLOSED) {
+          return;
+        }
+        this._paused = true;
+        this._socket.pause();
+      }
+      /**
+       * Send a ping.
+       *
+       * @param {*} [data] The data to send
+       * @param {Boolean} [mask] Indicates whether or not to mask `data`
+       * @param {Function} [cb] Callback which is executed when the ping is sent
+       * @public
+       */
+      ping(data, mask, cb) {
+        if (this.readyState === _WebSocket.CONNECTING) {
+          throw new Error("WebSocket is not open: readyState 0 (CONNECTING)");
+        }
+        if (typeof data === "function") {
+          cb = data;
+          data = mask = void 0;
+        } else if (typeof mask === "function") {
+          cb = mask;
+          mask = void 0;
+        }
+        if (typeof data === "number") data = data.toString();
+        if (this.readyState !== _WebSocket.OPEN) {
+          sendAfterClose(this, data, cb);
+          return;
+        }
+        if (mask === void 0) mask = !this._isServer;
+        this._sender.ping(data || EMPTY_BUFFER, mask, cb);
+      }
+      /**
+       * Send a pong.
+       *
+       * @param {*} [data] The data to send
+       * @param {Boolean} [mask] Indicates whether or not to mask `data`
+       * @param {Function} [cb] Callback which is executed when the pong is sent
+       * @public
+       */
+      pong(data, mask, cb) {
+        if (this.readyState === _WebSocket.CONNECTING) {
+          throw new Error("WebSocket is not open: readyState 0 (CONNECTING)");
+        }
+        if (typeof data === "function") {
+          cb = data;
+          data = mask = void 0;
+        } else if (typeof mask === "function") {
+          cb = mask;
+          mask = void 0;
+        }
+        if (typeof data === "number") data = data.toString();
+        if (this.readyState !== _WebSocket.OPEN) {
+          sendAfterClose(this, data, cb);
+          return;
+        }
+        if (mask === void 0) mask = !this._isServer;
+        this._sender.pong(data || EMPTY_BUFFER, mask, cb);
+      }
+      /**
+       * Resume the socket.
+       *
+       * @public
+       */
+      resume() {
+        if (this.readyState === _WebSocket.CONNECTING || this.readyState === _WebSocket.CLOSED) {
+          return;
+        }
+        this._paused = false;
+        if (!this._receiver._writableState.needDrain) this._socket.resume();
+      }
+      /**
+       * Send a data message.
+       *
+       * @param {*} data The message to send
+       * @param {Object} [options] Options object
+       * @param {Boolean} [options.binary] Specifies whether `data` is binary or
+       *     text
+       * @param {Boolean} [options.compress] Specifies whether or not to compress
+       *     `data`
+       * @param {Boolean} [options.fin=true] Specifies whether the fragment is the
+       *     last one
+       * @param {Boolean} [options.mask] Specifies whether or not to mask `data`
+       * @param {Function} [cb] Callback which is executed when data is written out
+       * @public
+       */
+      send(data, options, cb) {
+        if (this.readyState === _WebSocket.CONNECTING) {
+          throw new Error("WebSocket is not open: readyState 0 (CONNECTING)");
+        }
+        if (typeof options === "function") {
+          cb = options;
+          options = {};
+        }
+        if (typeof data === "number") data = data.toString();
+        if (this.readyState !== _WebSocket.OPEN) {
+          sendAfterClose(this, data, cb);
+          return;
+        }
+        const opts = {
+          binary: typeof data !== "string",
+          mask: !this._isServer,
+          compress: true,
+          fin: true,
+          ...options
+        };
+        if (!this._extensions[PerMessageDeflate2.extensionName]) {
+          opts.compress = false;
+        }
+        this._sender.send(data || EMPTY_BUFFER, opts, cb);
+      }
+      /**
+       * Forcibly close the connection.
+       *
+       * @public
+       */
+      terminate() {
+        if (this.readyState === _WebSocket.CLOSED) return;
+        if (this.readyState === _WebSocket.CONNECTING) {
+          const msg = "WebSocket was closed before the connection was established";
+          abortHandshake(this, this._req, msg);
+          return;
+        }
+        if (this._socket) {
+          this._readyState = _WebSocket.CLOSING;
+          this._socket.destroy();
+        }
+      }
+    };
+    Object.defineProperty(WebSocket2, "CONNECTING", {
+      enumerable: true,
+      value: readyStates.indexOf("CONNECTING")
+    });
+    Object.defineProperty(WebSocket2.prototype, "CONNECTING", {
+      enumerable: true,
+      value: readyStates.indexOf("CONNECTING")
+    });
+    Object.defineProperty(WebSocket2, "OPEN", {
+      enumerable: true,
+      value: readyStates.indexOf("OPEN")
+    });
+    Object.defineProperty(WebSocket2.prototype, "OPEN", {
+      enumerable: true,
+      value: readyStates.indexOf("OPEN")
+    });
+    Object.defineProperty(WebSocket2, "CLOSING", {
+      enumerable: true,
+      value: readyStates.indexOf("CLOSING")
+    });
+    Object.defineProperty(WebSocket2.prototype, "CLOSING", {
+      enumerable: true,
+      value: readyStates.indexOf("CLOSING")
+    });
+    Object.defineProperty(WebSocket2, "CLOSED", {
+      enumerable: true,
+      value: readyStates.indexOf("CLOSED")
+    });
+    Object.defineProperty(WebSocket2.prototype, "CLOSED", {
+      enumerable: true,
+      value: readyStates.indexOf("CLOSED")
+    });
+    [
+      "binaryType",
+      "bufferedAmount",
+      "extensions",
+      "isPaused",
+      "protocol",
+      "readyState",
+      "url"
+    ].forEach((property) => {
+      Object.defineProperty(WebSocket2.prototype, property, { enumerable: true });
+    });
+    ["open", "error", "close", "message"].forEach((method) => {
+      Object.defineProperty(WebSocket2.prototype, `on${method}`, {
+        enumerable: true,
+        get() {
+          for (const listener of this.listeners(method)) {
+            if (listener[kForOnEventAttribute]) return listener[kListener];
+          }
+          return null;
+        },
+        set(handler) {
+          for (const listener of this.listeners(method)) {
+            if (listener[kForOnEventAttribute]) {
+              this.removeListener(method, listener);
+              break;
+            }
+          }
+          if (typeof handler !== "function") return;
+          this.addEventListener(method, handler, {
+            [kForOnEventAttribute]: true
+          });
+        }
+      });
+    });
+    WebSocket2.prototype.addEventListener = addEventListener;
+    WebSocket2.prototype.removeEventListener = removeEventListener;
+    module2.exports = WebSocket2;
+    function initAsClient(websocket, address, protocols, options) {
+      const opts = {
+        allowSynchronousEvents: true,
+        autoPong: true,
+        closeTimeout: CLOSE_TIMEOUT,
+        protocolVersion: protocolVersions[1],
+        maxBufferedChunks: 256 * 1024,
+        maxFragments: 16 * 1024,
+        maxPayload: 100 * 1024 * 1024,
+        maxPendingAutoPongs: 60,
+        skipUTF8Validation: false,
+        perMessageDeflate: true,
+        followRedirects: false,
+        maxRedirects: 10,
+        ...options,
+        socketPath: void 0,
+        hostname: void 0,
+        protocol: void 0,
+        protocols: void 0,
+        timeout: void 0,
+        method: "GET",
+        host: void 0,
+        path: void 0,
+        port: void 0
+      };
+      if (!protocolVersions.includes(opts.protocolVersion)) {
+        throw new RangeError(
+          `Unsupported protocol version: ${opts.protocolVersion} (supported versions: ${protocolVersions.join(", ")})`
+        );
+      }
+      let parsedUrl;
+      if (address instanceof URL2) {
+        parsedUrl = address;
+      } else {
+        try {
+          parsedUrl = new URL2(address);
+        } catch {
+          throw new SyntaxError(`Invalid URL: ${address}`);
+        }
+      }
+      if (parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:") {
+        parsedUrl = new URL2(parsedUrl);
+        parsedUrl.protocol = parsedUrl.protocol === "http:" ? "ws:" : "wss:";
+      }
+      websocket._url = parsedUrl.href;
+      const isSecure = parsedUrl.protocol === "wss:";
+      const isIpcUrl = parsedUrl.protocol === "ws+unix:";
+      let invalidUrlMessage;
+      if (parsedUrl.protocol !== "ws:" && !isSecure && !isIpcUrl) {
+        invalidUrlMessage = `The URL's protocol must be one of "ws:", "wss:", "http:", "https:", or "ws+unix:"`;
+      } else if (isIpcUrl && !parsedUrl.pathname) {
+        invalidUrlMessage = "The URL's pathname is empty";
+      } else if (parsedUrl.hash) {
+        invalidUrlMessage = "The URL contains a fragment identifier";
+      }
+      if (invalidUrlMessage) {
+        const err = new SyntaxError(invalidUrlMessage);
+        if (websocket._redirects === 0) {
+          throw err;
+        } else {
+          emitErrorAndClose(websocket, err);
+          return;
+        }
+      }
+      const defaultPort = isSecure ? 443 : 80;
+      const key = randomBytes5(16).toString("base64");
+      const request = isSecure ? https.request : http2.request;
+      const protocolSet = /* @__PURE__ */ new Set();
+      let perMessageDeflate;
+      opts.createConnection = opts.createConnection || (isSecure ? tlsConnect : netConnect);
+      opts.defaultPort = opts.defaultPort || defaultPort;
+      opts.port = parsedUrl.port || defaultPort;
+      opts.host = parsedUrl.hostname.startsWith("[") ? parsedUrl.hostname.slice(1, -1) : parsedUrl.hostname;
+      opts.headers = {
+        ...opts.headers,
+        "Sec-WebSocket-Version": opts.protocolVersion,
+        "Sec-WebSocket-Key": key,
+        Connection: "Upgrade",
+        Upgrade: "websocket"
+      };
+      opts.path = parsedUrl.pathname + parsedUrl.search;
+      opts.timeout = opts.handshakeTimeout;
+      if (opts.perMessageDeflate) {
+        perMessageDeflate = new PerMessageDeflate2({
+          ...opts.perMessageDeflate,
+          isServer: false,
+          maxPayload: opts.maxPayload
+        });
+        opts.headers["Sec-WebSocket-Extensions"] = format({
+          [PerMessageDeflate2.extensionName]: perMessageDeflate.offer()
+        });
+      }
+      if (protocols.length) {
+        for (const protocol of protocols) {
+          if (typeof protocol !== "string" || !subprotocolRegex.test(protocol) || protocolSet.has(protocol)) {
+            throw new SyntaxError(
+              "An invalid or duplicated subprotocol was specified"
+            );
+          }
+          protocolSet.add(protocol);
+        }
+        opts.headers["Sec-WebSocket-Protocol"] = protocols.join(",");
+      }
+      if (opts.origin) {
+        if (opts.protocolVersion < 13) {
+          opts.headers["Sec-WebSocket-Origin"] = opts.origin;
+        } else {
+          opts.headers.Origin = opts.origin;
+        }
+      }
+      if (parsedUrl.username || parsedUrl.password) {
+        const username2 = querystring.unescape(parsedUrl.username);
+        const password = querystring.unescape(parsedUrl.password);
+        opts.auth = `${username2}:${password}`;
+      }
+      if (isIpcUrl) {
+        const i = opts.path.indexOf(":");
+        if (i === -1) {
+          opts.socketPath = opts.path;
+          opts.path = "";
+        } else {
+          opts.socketPath = opts.path.slice(0, i);
+          opts.path = opts.path.slice(i + 1);
+        }
+      }
+      let req;
+      if (opts.followRedirects) {
+        if (websocket._redirects === 0) {
+          websocket._originalIpc = isIpcUrl;
+          websocket._originalSecure = isSecure;
+          websocket._originalHostOrSocketPath = isIpcUrl ? opts.socketPath : parsedUrl.host;
+          const headers = options && options.headers;
+          options = { ...options, headers: {} };
+          if (headers) {
+            for (const [key2, value] of Object.entries(headers)) {
+              options.headers[key2.toLowerCase()] = value;
+            }
+          }
+        } else if (websocket.listenerCount("redirect") === 0) {
+          const isSameHost = isIpcUrl ? websocket._originalIpc ? opts.socketPath === websocket._originalHostOrSocketPath : false : websocket._originalIpc ? false : parsedUrl.host === websocket._originalHostOrSocketPath;
+          if (!isSameHost || websocket._originalSecure && !isSecure) {
+            delete opts.headers.authorization;
+            delete opts.headers.cookie;
+            if (!isSameHost) delete opts.headers.host;
+            opts.auth = void 0;
+          }
+        }
+        if (opts.auth && !options.headers.authorization) {
+          options.headers.authorization = "Basic " + Buffer.from(opts.auth).toString("base64");
+        }
+        try {
+          req = websocket._req = request(opts);
+        } catch (err) {
+          if (websocket._redirects === 0) throw err;
+          emitErrorAndClose(websocket, err);
+          return;
+        }
+        if (websocket._redirects) {
+          websocket.emit("redirect", websocket.url, req);
+        }
+      } else {
+        req = websocket._req = request(opts);
+      }
+      if (opts.timeout) {
+        req.on("timeout", () => {
+          abortHandshake(websocket, req, "Opening handshake has timed out");
+        });
+      }
+      req.on("error", (err) => {
+        if (req === null || req[kAborted]) return;
+        req = websocket._req = null;
+        emitErrorAndClose(websocket, err);
+      });
+      req.on("information", (info) => {
+        if (req[kAborted]) return;
+        abortHandshake(
+          websocket,
+          req,
+          `Unexpected server response: ${info.statusCode}`
+        );
+      });
+      req.on("response", (res) => {
+        if (req[kAborted]) return;
+        const location = res.headers.location;
+        const statusCode = res.statusCode;
+        if (location && opts.followRedirects && statusCode >= 300 && statusCode < 400) {
+          if (++websocket._redirects > opts.maxRedirects) {
+            abortHandshake(websocket, req, "Maximum redirects exceeded");
+            return;
+          }
+          req.abort();
+          let addr;
+          try {
+            addr = new URL2(location, address);
+          } catch (e) {
+            const err = new SyntaxError(`Invalid URL: ${location}`);
+            emitErrorAndClose(websocket, err);
+            return;
+          }
+          initAsClient(websocket, addr, protocols, options);
+        } else if (!websocket.emit("unexpected-response", req, res)) {
+          abortHandshake(
+            websocket,
+            req,
+            `Unexpected server response: ${res.statusCode}`
+          );
+        }
+      });
+      req.on("upgrade", (res, socket, head) => {
+        if (req[kAborted]) return;
+        websocket.emit("upgrade", res);
+        if (websocket.readyState !== WebSocket2.CONNECTING) return;
+        req = websocket._req = null;
+        const upgrade = res.headers.upgrade;
+        if (upgrade === void 0 || upgrade.toLowerCase() !== "websocket") {
+          abortHandshake(websocket, socket, "Invalid Upgrade header");
+          return;
+        }
+        const digest2 = createHash2("sha1").update(key + GUID).digest("base64");
+        if (res.headers["sec-websocket-accept"] !== digest2) {
+          abortHandshake(websocket, socket, "Invalid Sec-WebSocket-Accept header");
+          return;
+        }
+        const serverProt = res.headers["sec-websocket-protocol"];
+        let protError;
+        if (serverProt !== void 0) {
+          if (!protocolSet.size) {
+            protError = "Server sent a subprotocol but none was requested";
+          } else if (!protocolSet.has(serverProt)) {
+            protError = "Server sent an invalid subprotocol";
+          }
+        } else if (protocolSet.size) {
+          protError = "Server sent no subprotocol";
+        }
+        if (protError) {
+          abortHandshake(websocket, socket, protError);
+          return;
+        }
+        if (serverProt) websocket._protocol = serverProt;
+        const secWebSocketExtensions = res.headers["sec-websocket-extensions"];
+        if (secWebSocketExtensions !== void 0) {
+          if (!perMessageDeflate) {
+            const message = "Server sent a Sec-WebSocket-Extensions header but no extension was requested";
+            abortHandshake(websocket, socket, message);
+            return;
+          }
+          let extensions;
+          try {
+            extensions = parse(secWebSocketExtensions);
+          } catch (err) {
+            const message = "Invalid Sec-WebSocket-Extensions header";
+            abortHandshake(websocket, socket, message);
+            return;
+          }
+          const extensionNames = Object.keys(extensions);
+          if (extensionNames.length !== 1 || extensionNames[0] !== PerMessageDeflate2.extensionName) {
+            const message = "Server indicated an extension that was not requested";
+            abortHandshake(websocket, socket, message);
+            return;
+          }
+          try {
+            perMessageDeflate.accept(extensions[PerMessageDeflate2.extensionName]);
+          } catch (err) {
+            const message = "Invalid Sec-WebSocket-Extensions header";
+            abortHandshake(websocket, socket, message);
+            return;
+          }
+          websocket._extensions[PerMessageDeflate2.extensionName] = perMessageDeflate;
+        }
+        websocket.setSocket(socket, head, {
+          allowSynchronousEvents: opts.allowSynchronousEvents,
+          generateMask: opts.generateMask,
+          maxBufferedChunks: opts.maxBufferedChunks,
+          maxFragments: opts.maxFragments,
+          maxPayload: opts.maxPayload,
+          skipUTF8Validation: opts.skipUTF8Validation
+        });
+      });
+      if (opts.finishRequest) {
+        opts.finishRequest(req, websocket);
+      } else {
+        req.end();
+      }
+      return opts;
+    }
+    function emitErrorAndClose(websocket, err) {
+      websocket._readyState = WebSocket2.CLOSING;
+      websocket._errorEmitted = true;
+      websocket.emit("error", err);
+      websocket.emitClose();
+    }
+    function netConnect(options) {
+      options.path = options.socketPath;
+      return net.connect(options);
+    }
+    function tlsConnect(options) {
+      options.path = void 0;
+      if (!options.servername && options.servername !== "") {
+        options.servername = net.isIP(options.host) ? "" : options.host;
+      }
+      return tls.connect(options);
+    }
+    function abortHandshake(websocket, stream, message) {
+      websocket._readyState = WebSocket2.CLOSING;
+      const err = new Error(message);
+      Error.captureStackTrace(err, abortHandshake);
+      if (stream.setHeader) {
+        stream[kAborted] = true;
+        stream.abort();
+        if (stream.socket && !stream.socket.destroyed) {
+          stream.socket.destroy();
+        }
+        process.nextTick(emitErrorAndClose, websocket, err);
+      } else {
+        stream.destroy(err);
+        stream.once("error", websocket.emit.bind(websocket, "error"));
+        stream.once("close", websocket.emitClose.bind(websocket));
+      }
+    }
+    function sendAfterClose(websocket, data, cb) {
+      if (data) {
+        const length = isBlob(data) ? data.size : toBuffer(data).length;
+        if (websocket._socket) websocket._sender._bufferedBytes += length;
+        else websocket._bufferedAmount += length;
+      }
+      if (cb) {
+        const err = new Error(
+          `WebSocket is not open: readyState ${websocket.readyState} (${readyStates[websocket.readyState]})`
+        );
+        process.nextTick(cb, err);
+      }
+    }
+    function receiverOnConclude(code, reason) {
+      const websocket = this[kWebSocket];
+      websocket._closeFrameReceived = true;
+      websocket._closeCode = code;
+      if (reason.length === 0) {
+        websocket._closeMessage = EMPTY_BUFFER;
+      } else {
+        websocket._closeMessage = Buffer.allocUnsafeSlow(reason.length);
+        websocket._closeMessage.set(reason);
+      }
+      if (websocket._socket[kWebSocket] === void 0) return;
+      websocket._socket.removeListener("data", socketOnData);
+      process.nextTick(resume, websocket._socket);
+      if (code === 1005) websocket.close();
+      else websocket.close(code, reason);
+    }
+    function receiverOnDrain() {
+      const websocket = this[kWebSocket];
+      if (!websocket.isPaused) websocket._socket.resume();
+    }
+    function receiverOnError(err) {
+      const websocket = this[kWebSocket];
+      if (websocket._socket[kWebSocket] !== void 0) {
+        websocket._socket.removeListener("data", socketOnData);
+        process.nextTick(resume, websocket._socket);
+        websocket.close(err[kStatusCode]);
+      }
+      if (!websocket._errorEmitted) {
+        websocket._errorEmitted = true;
+        websocket.emit("error", err);
+      }
+    }
+    function receiverOnFinish() {
+      this[kWebSocket].emitClose();
+    }
+    function receiverOnMessage(data, isBinary) {
+      this[kWebSocket].emit("message", data, isBinary);
+    }
+    function receiverOnPing(data) {
+      const websocket = this[kWebSocket];
+      if (websocket._autoPong && websocket.readyState === WebSocket2.OPEN) {
+        if (websocket._maxPendingAutoPongs > 0 && websocket._pendingAutoPongs >= websocket._maxPendingAutoPongs) {
+          websocket.terminate();
+        } else {
+          websocket._pendingAutoPongs++;
+          websocket.pong(data, !this._isServer, websocket._autoPongComplete);
+        }
+      }
+      websocket.emit("ping", data);
+    }
+    function autoPongComplete(websocket) {
+      websocket._pendingAutoPongs--;
+    }
+    function receiverOnPong(data) {
+      this[kWebSocket].emit("pong", data);
+    }
+    function resume(stream) {
+      stream.resume();
+    }
+    function senderOnError(err) {
+      const websocket = this[kWebSocket];
+      if (websocket.readyState === WebSocket2.CLOSED) return;
+      if (websocket.readyState === WebSocket2.OPEN) {
+        websocket._readyState = WebSocket2.CLOSING;
+        setCloseTimer(websocket);
+      }
+      this._socket.end();
+      if (!websocket._errorEmitted) {
+        websocket._errorEmitted = true;
+        websocket.emit("error", err);
+      }
+    }
+    function setCloseTimer(websocket) {
+      websocket._closeTimer = setTimeout(
+        websocket._socket.destroy.bind(websocket._socket),
+        websocket._closeTimeout
+      );
+    }
+    function socketOnClose() {
+      const websocket = this[kWebSocket];
+      this.removeListener("close", socketOnClose);
+      this.removeListener("data", socketOnData);
+      this.removeListener("end", socketOnEnd);
+      websocket._readyState = WebSocket2.CLOSING;
+      if (!this._readableState.endEmitted && !websocket._closeFrameReceived && !websocket._receiver._writableState.errorEmitted && this._readableState.length !== 0) {
+        const chunk = this.read(this._readableState.length);
+        websocket._receiver.write(chunk);
+      }
+      websocket._receiver.end();
+      this[kWebSocket] = void 0;
+      clearTimeout(websocket._closeTimer);
+      if (websocket._receiver._writableState.finished || websocket._receiver._writableState.errorEmitted) {
+        websocket.emitClose();
+      } else {
+        websocket._receiver.on("error", receiverOnFinish);
+        websocket._receiver.on("finish", receiverOnFinish);
+      }
+    }
+    function socketOnData(chunk) {
+      if (!this[kWebSocket]._receiver.write(chunk)) {
+        this.pause();
+      }
+    }
+    function socketOnEnd() {
+      const websocket = this[kWebSocket];
+      websocket._readyState = WebSocket2.CLOSING;
+      websocket._receiver.end();
+      this.end();
+    }
+    function socketOnError() {
+      const websocket = this[kWebSocket];
+      this.removeListener("error", socketOnError);
+      this.on("error", NOOP);
+      if (websocket) {
+        websocket._readyState = WebSocket2.CLOSING;
+        this.destroy();
+      }
+    }
+  }
+});
+
+// node_modules/ws/lib/stream.js
+var require_stream = __commonJS({
+  "node_modules/ws/lib/stream.js"(exports2, module2) {
+    "use strict";
+    var WebSocket2 = require_websocket();
+    var { Duplex } = require("stream");
+    function emitClose(stream) {
+      stream.emit("close");
+    }
+    function duplexOnEnd() {
+      if (!this.destroyed && this._writableState.finished) {
+        this.destroy();
+      }
+    }
+    function duplexOnError(err) {
+      this.removeListener("error", duplexOnError);
+      this.destroy();
+      if (this.listenerCount("error") === 0) {
+        this.emit("error", err);
+      }
+    }
+    function createWebSocketStream2(ws, options) {
+      let terminateOnDestroy = true;
+      const duplex = new Duplex({
+        ...options,
+        autoDestroy: false,
+        emitClose: false,
+        objectMode: false,
+        writableObjectMode: false
+      });
+      ws.on("message", function message(msg, isBinary) {
+        const data = !isBinary && duplex._readableState.objectMode ? msg.toString() : msg;
+        if (!duplex.push(data)) ws.pause();
+      });
+      ws.once("error", function error(err) {
+        if (duplex.destroyed) return;
+        terminateOnDestroy = false;
+        duplex.destroy(err);
+      });
+      ws.once("close", function close() {
+        if (duplex.destroyed) return;
+        duplex.push(null);
+      });
+      duplex._destroy = function(err, callback) {
+        if (ws.readyState === ws.CLOSED) {
+          callback(err);
+          process.nextTick(emitClose, duplex);
+          return;
+        }
+        let called = false;
+        ws.once("error", function error(err2) {
+          called = true;
+          callback(err2);
+        });
+        ws.once("close", function close() {
+          if (!called) callback(err);
+          process.nextTick(emitClose, duplex);
+        });
+        if (terminateOnDestroy) ws.terminate();
+      };
+      duplex._final = function(callback) {
+        if (ws.readyState === ws.CONNECTING) {
+          ws.once("open", function open2() {
+            duplex._final(callback);
+          });
+          return;
+        }
+        if (ws._socket === null) return;
+        if (ws._socket._writableState.finished) {
+          callback();
+          if (duplex._readableState.endEmitted) duplex.destroy();
+        } else {
+          ws._socket.once("finish", function finish() {
+            callback();
+          });
+          ws.close();
+        }
+      };
+      duplex._read = function() {
+        if (ws.isPaused) ws.resume();
+      };
+      duplex._write = function(chunk, encoding, callback) {
+        if (ws.readyState === ws.CONNECTING) {
+          ws.once("open", function open2() {
+            duplex._write(chunk, encoding, callback);
+          });
+          return;
+        }
+        ws.send(chunk, callback);
+      };
+      duplex.on("end", duplexOnEnd);
+      duplex.on("error", duplexOnError);
+      return duplex;
+    }
+    module2.exports = createWebSocketStream2;
+  }
+});
+
+// node_modules/ws/lib/subprotocol.js
+var require_subprotocol = __commonJS({
+  "node_modules/ws/lib/subprotocol.js"(exports2, module2) {
+    "use strict";
+    var { tokenChars } = require_validation();
+    function parse(header) {
+      const protocols = /* @__PURE__ */ new Set();
+      let start = -1;
+      let end = -1;
+      let i = 0;
+      for (i; i < header.length; i++) {
+        const code = header.charCodeAt(i);
+        if (end === -1 && tokenChars[code] === 1) {
+          if (start === -1) start = i;
+        } else if (i !== 0 && (code === 32 || code === 9)) {
+          if (end === -1 && start !== -1) end = i;
+        } else if (code === 44) {
+          if (start === -1) {
+            throw new SyntaxError(`Unexpected character at index ${i}`);
+          }
+          if (end === -1) end = i;
+          const protocol2 = header.slice(start, end);
+          if (protocols.has(protocol2)) {
+            throw new SyntaxError(`The "${protocol2}" subprotocol is duplicated`);
+          }
+          protocols.add(protocol2);
+          start = end = -1;
+        } else {
+          throw new SyntaxError(`Unexpected character at index ${i}`);
+        }
+      }
+      if (start === -1 || end !== -1) {
+        throw new SyntaxError("Unexpected end of input");
+      }
+      const protocol = header.slice(start, i);
+      if (protocols.has(protocol)) {
+        throw new SyntaxError(`The "${protocol}" subprotocol is duplicated`);
+      }
+      protocols.add(protocol);
+      return protocols;
+    }
+    module2.exports = { parse };
+  }
+});
+
+// node_modules/ws/lib/websocket-server.js
+var require_websocket_server = __commonJS({
+  "node_modules/ws/lib/websocket-server.js"(exports2, module2) {
+    "use strict";
+    var EventEmitter = require("events");
+    var http2 = require("http");
+    var { Duplex } = require("stream");
+    var { createHash: createHash2 } = require("crypto");
+    var extension2 = require_extension();
+    var PerMessageDeflate2 = require_permessage_deflate();
+    var subprotocol2 = require_subprotocol();
+    var WebSocket2 = require_websocket();
+    var { CLOSE_TIMEOUT, GUID, kWebSocket } = require_constants();
+    var keyRegex = /^[+/0-9A-Za-z]{22}==$/;
+    var RUNNING = 0;
+    var CLOSING = 1;
+    var CLOSED = 2;
+    var WebSocketServer2 = class extends EventEmitter {
+      /**
+       * Create a `WebSocketServer` instance.
+       *
+       * @param {Object} options Configuration options
+       * @param {Boolean} [options.allowSynchronousEvents=true] Specifies whether
+       *     any of the `'message'`, `'ping'`, and `'pong'` events can be emitted
+       *     multiple times in the same tick
+       * @param {Boolean} [options.autoPong=true] Specifies whether or not to
+       *     automatically send a pong in response to a ping
+       * @param {Number} [options.backlog=511] The maximum length of the queue of
+       *     pending connections
+       * @param {Boolean} [options.clientTracking=true] Specifies whether or not to
+       *     track clients
+       * @param {Number} [options.closeTimeout=30000] Duration in milliseconds to
+       *     wait for the closing handshake to finish after `websocket.close()` is
+       *     called
+       * @param {Function} [options.handleProtocols] A hook to handle protocols
+       * @param {String} [options.host] The hostname where to bind the server
+       * @param {Number} [options.maxBufferedChunks=262144] The maximum number of
+       *     buffered data chunks
+       * @param {Number} [options.maxFragments=16384] The maximum number of message
+       *     fragments
+       * @param {Number} [options.maxPayload=104857600] The maximum allowed message
+       *     size
+       * @param {Number} [options.maxPendingAutoPongs=60] The maximum number of
+       *     pending automatic pongs
+       * @param {Boolean} [options.noServer=false] Enable no server mode
+       * @param {String} [options.path] Accept only connections matching this path
+       * @param {(Boolean|Object)} [options.perMessageDeflate=false] Enable/disable
+       *     permessage-deflate
+       * @param {Number} [options.port] The port where to bind the server
+       * @param {(http.Server|https.Server)} [options.server] A pre-created HTTP/S
+       *     server to use
+       * @param {Boolean} [options.skipUTF8Validation=false] Specifies whether or
+       *     not to skip UTF-8 validation for text and close messages
+       * @param {Function} [options.verifyClient] A hook to reject connections
+       * @param {Function} [options.WebSocket=WebSocket] Specifies the `WebSocket`
+       *     class to use. It must be the `WebSocket` class or class that extends it
+       * @param {Function} [callback] A listener for the `listening` event
+       */
+      constructor(options, callback) {
+        super();
+        options = {
+          allowSynchronousEvents: true,
+          autoPong: true,
+          maxBufferedChunks: 256 * 1024,
+          maxFragments: 16 * 1024,
+          maxPayload: 100 * 1024 * 1024,
+          maxPendingAutoPongs: 60,
+          skipUTF8Validation: false,
+          perMessageDeflate: false,
+          handleProtocols: null,
+          clientTracking: true,
+          closeTimeout: CLOSE_TIMEOUT,
+          verifyClient: null,
+          noServer: false,
+          backlog: null,
+          // use default (511 as implemented in net.js)
+          server: null,
+          host: null,
+          path: null,
+          port: null,
+          WebSocket: WebSocket2,
+          ...options
+        };
+        if (options.port == null && !options.server && !options.noServer || options.port != null && (options.server || options.noServer) || options.server && options.noServer) {
+          throw new TypeError(
+            'One and only one of the "port", "server", or "noServer" options must be specified'
+          );
+        }
+        if (options.port != null) {
+          this._server = http2.createServer((req, res) => {
+            const body = http2.STATUS_CODES[426];
+            res.writeHead(426, {
+              Connection: "Upgrade",
+              "Content-Length": body.length,
+              "Content-Type": "text/plain",
+              Upgrade: "websocket"
+            });
+            res.end(body);
+          });
+          this._server.listen(
+            options.port,
+            options.host,
+            options.backlog,
+            callback
+          );
+        } else if (options.server) {
+          this._server = options.server;
+        }
+        if (this._server) {
+          const emitConnection = this.emit.bind(this, "connection");
+          this._removeListeners = addListeners(this._server, {
+            listening: this.emit.bind(this, "listening"),
+            error: this.emit.bind(this, "error"),
+            upgrade: (req, socket, head) => {
+              this.handleUpgrade(req, socket, head, emitConnection);
+            }
+          });
+        }
+        if (options.perMessageDeflate === true) options.perMessageDeflate = {};
+        if (options.clientTracking) {
+          this.clients = /* @__PURE__ */ new Set();
+          this._shouldEmitClose = false;
+        }
+        this.options = options;
+        this._state = RUNNING;
+      }
+      /**
+       * Returns the bound address, the address family name, and port of the server
+       * as reported by the operating system if listening on an IP socket.
+       * If the server is listening on a pipe or UNIX domain socket, the name is
+       * returned as a string.
+       *
+       * @return {(Object|String|null)} The address of the server
+       * @public
+       */
+      address() {
+        if (this.options.noServer) {
+          throw new Error('The server is operating in "noServer" mode');
+        }
+        if (!this._server) return null;
+        return this._server.address();
+      }
+      /**
+       * Stop the server from accepting new connections and emit the `'close'` event
+       * when all existing connections are closed.
+       *
+       * @param {Function} [cb] A one-time listener for the `'close'` event
+       * @public
+       */
+      close(cb) {
+        if (this._state === CLOSED) {
+          if (cb) {
+            this.once("close", () => {
+              cb(new Error("The server is not running"));
+            });
+          }
+          process.nextTick(emitClose, this);
+          return;
+        }
+        if (cb) this.once("close", cb);
+        if (this._state === CLOSING) return;
+        this._state = CLOSING;
+        if (this.options.noServer || this.options.server) {
+          if (this._server) {
+            this._removeListeners();
+            this._removeListeners = this._server = null;
+          }
+          if (this.clients) {
+            if (!this.clients.size) {
+              process.nextTick(emitClose, this);
+            } else {
+              this._shouldEmitClose = true;
+            }
+          } else {
+            process.nextTick(emitClose, this);
+          }
+        } else {
+          const server = this._server;
+          this._removeListeners();
+          this._removeListeners = this._server = null;
+          server.close(() => {
+            emitClose(this);
+          });
+        }
+      }
+      /**
+       * See if a given request should be handled by this server instance.
+       *
+       * @param {http.IncomingMessage} req Request object to inspect
+       * @return {Boolean} `true` if the request is valid, else `false`
+       * @public
+       */
+      shouldHandle(req) {
+        if (this.options.path) {
+          const index = req.url.indexOf("?");
+          const pathname = index !== -1 ? req.url.slice(0, index) : req.url;
+          if (pathname !== this.options.path) return false;
+        }
+        return true;
+      }
+      /**
+       * Handle a HTTP Upgrade request.
+       *
+       * @param {http.IncomingMessage} req The request object
+       * @param {Duplex} socket The network socket between the server and client
+       * @param {Buffer} head The first packet of the upgraded stream
+       * @param {Function} cb Callback
+       * @public
+       */
+      handleUpgrade(req, socket, head, cb) {
+        socket.on("error", socketOnError);
+        const key = req.headers["sec-websocket-key"];
+        const upgrade = req.headers.upgrade;
+        const version = req.headers["sec-websocket-version"];
+        if (req.method !== "GET") {
+          const message = "Invalid HTTP method";
+          abortHandshakeOrEmitwsClientError(this, req, socket, 405, message, {
+            Allow: "GET"
+          });
+          return;
+        }
+        if (upgrade === void 0 || upgrade.toLowerCase() !== "websocket") {
+          const message = "Invalid Upgrade header";
+          abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
+          return;
+        }
+        if (key === void 0 || !keyRegex.test(key)) {
+          const message = "Missing or invalid Sec-WebSocket-Key header";
+          abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
+          return;
+        }
+        if (version !== "13" && version !== "8") {
+          const message = "Missing or invalid Sec-WebSocket-Version header";
+          abortHandshakeOrEmitwsClientError(this, req, socket, 400, message, {
+            "Sec-WebSocket-Version": "13, 8"
+          });
+          return;
+        }
+        if (!this.shouldHandle(req)) {
+          abortHandshake(socket, 400);
+          return;
+        }
+        const secWebSocketProtocol = req.headers["sec-websocket-protocol"];
+        let protocols = /* @__PURE__ */ new Set();
+        if (secWebSocketProtocol !== void 0) {
+          try {
+            protocols = subprotocol2.parse(secWebSocketProtocol);
+          } catch (err) {
+            const message = "Invalid Sec-WebSocket-Protocol header";
+            abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
+            return;
+          }
+        }
+        const secWebSocketExtensions = req.headers["sec-websocket-extensions"];
+        const extensions = {};
+        if (this.options.perMessageDeflate && secWebSocketExtensions !== void 0) {
+          const perMessageDeflate = new PerMessageDeflate2({
+            ...this.options.perMessageDeflate,
+            isServer: true,
+            maxPayload: this.options.maxPayload
+          });
+          try {
+            const offers = extension2.parse(secWebSocketExtensions);
+            if (offers[PerMessageDeflate2.extensionName]) {
+              perMessageDeflate.accept(offers[PerMessageDeflate2.extensionName]);
+              extensions[PerMessageDeflate2.extensionName] = perMessageDeflate;
+            }
+          } catch (err) {
+            const message = "Invalid or unacceptable Sec-WebSocket-Extensions header";
+            abortHandshakeOrEmitwsClientError(this, req, socket, 400, message);
+            return;
+          }
+        }
+        if (this.options.verifyClient) {
+          const info = {
+            origin: req.headers[`${version === "8" ? "sec-websocket-origin" : "origin"}`],
+            secure: !!(req.socket.authorized || req.socket.encrypted),
+            req
+          };
+          if (this.options.verifyClient.length === 2) {
+            this.options.verifyClient(info, (verified, code, message, headers) => {
+              if (!verified) {
+                return abortHandshake(socket, code || 401, message, headers);
+              }
+              this.completeUpgrade(
+                extensions,
+                key,
+                protocols,
+                req,
+                socket,
+                head,
+                cb
+              );
+            });
+            return;
+          }
+          if (!this.options.verifyClient(info)) return abortHandshake(socket, 401);
+        }
+        this.completeUpgrade(extensions, key, protocols, req, socket, head, cb);
+      }
+      /**
+       * Upgrade the connection to WebSocket.
+       *
+       * @param {Object} extensions The accepted extensions
+       * @param {String} key The value of the `Sec-WebSocket-Key` header
+       * @param {Set} protocols The subprotocols
+       * @param {http.IncomingMessage} req The request object
+       * @param {Duplex} socket The network socket between the server and client
+       * @param {Buffer} head The first packet of the upgraded stream
+       * @param {Function} cb Callback
+       * @throws {Error} If called more than once with the same socket
+       * @private
+       */
+      completeUpgrade(extensions, key, protocols, req, socket, head, cb) {
+        if (!socket.readable || !socket.writable) return socket.destroy();
+        if (socket[kWebSocket]) {
+          throw new Error(
+            "server.handleUpgrade() was called more than once with the same socket, possibly due to a misconfiguration"
+          );
+        }
+        if (this._state > RUNNING) return abortHandshake(socket, 503);
+        const digest2 = createHash2("sha1").update(key + GUID).digest("base64");
+        const headers = [
+          "HTTP/1.1 101 Switching Protocols",
+          "Upgrade: websocket",
+          "Connection: Upgrade",
+          `Sec-WebSocket-Accept: ${digest2}`
+        ];
+        const ws = new this.options.WebSocket(null, void 0, this.options);
+        if (protocols.size) {
+          const protocol = this.options.handleProtocols ? this.options.handleProtocols(protocols, req) : protocols.values().next().value;
+          if (protocol) {
+            headers.push(`Sec-WebSocket-Protocol: ${protocol}`);
+            ws._protocol = protocol;
+          }
+        }
+        if (extensions[PerMessageDeflate2.extensionName]) {
+          const params2 = extensions[PerMessageDeflate2.extensionName].params;
+          const value = extension2.format({
+            [PerMessageDeflate2.extensionName]: [params2]
+          });
+          headers.push(`Sec-WebSocket-Extensions: ${value}`);
+          ws._extensions = extensions;
+        }
+        this.emit("headers", headers, req);
+        socket.write(headers.concat("\r\n").join("\r\n"));
+        socket.removeListener("error", socketOnError);
+        ws.setSocket(socket, head, {
+          allowSynchronousEvents: this.options.allowSynchronousEvents,
+          maxBufferedChunks: this.options.maxBufferedChunks,
+          maxFragments: this.options.maxFragments,
+          maxPayload: this.options.maxPayload,
+          skipUTF8Validation: this.options.skipUTF8Validation
+        });
+        if (this.clients) {
+          this.clients.add(ws);
+          ws.on("close", () => {
+            this.clients.delete(ws);
+            if (this._shouldEmitClose && !this.clients.size) {
+              process.nextTick(emitClose, this);
+            }
+          });
+        }
+        cb(ws, req);
+      }
+    };
+    module2.exports = WebSocketServer2;
+    function addListeners(server, map) {
+      for (const event of Object.keys(map)) server.on(event, map[event]);
+      return function removeListeners() {
+        for (const event of Object.keys(map)) {
+          server.removeListener(event, map[event]);
+        }
+      };
+    }
+    function emitClose(server) {
+      server._state = CLOSED;
+      server.emit("close");
+    }
+    function socketOnError() {
+      this.destroy();
+    }
+    function abortHandshake(socket, code, message, headers) {
+      message = message || http2.STATUS_CODES[code];
+      headers = {
+        Connection: "close",
+        "Content-Type": "text/html",
+        "Content-Length": Buffer.byteLength(message),
+        ...headers
+      };
+      socket.once("finish", socket.destroy);
+      socket.end(
+        `HTTP/1.1 ${code} ${http2.STATUS_CODES[code]}\r
+` + Object.keys(headers).map((h) => `${h}: ${headers[h]}`).join("\r\n") + "\r\n\r\n" + message
+      );
+    }
+    function abortHandshakeOrEmitwsClientError(server, req, socket, code, message, headers) {
+      if (server.listenerCount("wsClientError")) {
+        const err = new Error(message);
+        Error.captureStackTrace(err, abortHandshakeOrEmitwsClientError);
+        server.emit("wsClientError", err, socket, req);
+      } else {
+        abortHandshake(socket, code, message, headers);
+      }
+    }
+  }
+});
+
+// chat/server/main.js
+var import_node_fs3 = require("node:fs");
+var import_node_path3 = require("node:path");
+
+// chat/server/app.js
+var import_node_http = __toESM(require("node:http"), 1);
+var import_node_fs2 = require("node:fs");
+var import_node_path2 = require("node:path");
+var import_node_os = require("node:os");
+
+// chat/server/db.js
+var import_node_sqlite = require("node:sqlite");
+var migrations = [`
+create table users(id integer primary key,username text not null unique collate nocase,display text not null,password text not null,bio text not null default '',color integer not null default 0,created integer not null);
+create table sessions(hash text primary key,user_id integer not null references users on delete cascade,created integer not null,seen integer not null,agent text not null default '');
+create index sessions_user on sessions(user_id);
+create table servers(id integer primary key,name text not null,owner_id integer not null references users);
+create table members(server_id integer not null references servers on delete cascade,user_id integer not null references users on delete cascade,joined integer not null,primary key(server_id,user_id)) without rowid;
+create index members_user on members(user_id);
+create table roles(id integer primary key,server_id integer not null references servers on delete cascade,name text not null,color text not null default '',position integer not null,perms integer not null,everyone integer not null default 0);
+create index roles_server on roles(server_id);
+create table member_roles(role_id integer not null references roles on delete cascade,server_id integer not null,user_id integer not null,primary key(role_id,user_id),foreign key(server_id,user_id) references members on delete cascade) without rowid;
+create index member_roles_member on member_roles(server_id,user_id);
+create table channels(id integer primary key,server_id integer references servers on delete cascade,kind text not null check(kind in('text','voice','category','dm','group')),name text not null default '',topic text not null default '',parent_id integer references channels on delete set null,position integer not null default 0,last_message integer not null default 0);
+create index channels_server on channels(server_id);
+create table channel_overrides(channel_id integer not null references channels on delete cascade,role_id integer not null references roles on delete cascade,allow integer not null default 0,deny integer not null default 0,primary key(channel_id,role_id)) without rowid;
+create table recipients(channel_id integer not null references channels on delete cascade,user_id integer not null references users on delete cascade,primary key(channel_id,user_id)) without rowid;
+create index recipients_user on recipients(user_id);
+create table messages(id integer primary key,channel_id integer not null references channels on delete cascade,author_id integer not null references users,content text not null,reply_to integer,edited integer,pinned integer not null default 0,nonce text);
+create index messages_channel on messages(channel_id,id);
+create table reactions(message_id integer not null references messages on delete cascade,emoji text not null,user_id integer not null references users on delete cascade,created integer not null,primary key(message_id,emoji,user_id)) without rowid;
+create table reads(user_id integer not null references users on delete cascade,channel_id integer not null references channels on delete cascade,message_id integer not null,primary key(user_id,channel_id)) without rowid;
+create table mentions(message_id integer not null references messages on delete cascade,user_id integer not null references users on delete cascade,channel_id integer not null,primary key(user_id,channel_id,message_id)) without rowid;
+create index mentions_message on mentions(message_id);
+create table invites(code text primary key,server_id integer not null references servers on delete cascade,creator_id integer not null references users,expires integer,max_uses integer,uses integer not null default 0);
+create table bans(server_id integer not null references servers on delete cascade,user_id integer not null references users on delete cascade,reason text not null default '',primary key(server_id,user_id)) without rowid;
+`, `
+create table relations(user_id integer not null references users on delete cascade,other_id integer not null references users on delete cascade,kind text not null,primary key(user_id,other_id)) without rowid;
+create table audit(id integer primary key,server_id integer not null references servers on delete cascade,user_id integer not null references users,action text not null,detail text not null,time integer not null);
+create index audit_server on audit(server_id,id);
+`, `
+create table files(id text primary key,user_id integer not null references users on delete cascade,kind text not null,channel_id integer references channels on delete cascade,message_id integer references messages on delete cascade,name text not null,type text not null,size integer not null,width integer,height integer,position integer not null default 0,created integer not null);
+create index files_message on files(message_id);create index files_user on files(user_id);create index files_channel on files(channel_id);
+alter table users add column avatar text;alter table servers add column icon text;
+create virtual table messages_fts using fts5(content,content='messages',content_rowid='id',tokenize='unicode61 remove_diacritics 2');
+create trigger messages_fts_add after insert on messages begin insert into messages_fts(rowid,content) values(new.id,new.content);end;
+create trigger messages_fts_remove after delete on messages begin insert into messages_fts(messages_fts,rowid,content) values('delete',old.id,old.content);end;
+create trigger messages_fts_edit after update of content on messages begin insert into messages_fts(messages_fts,rowid,content) values('delete',old.id,old.content);insert into messages_fts(rowid,content) values(new.id,new.content);end;
+insert into messages_fts(messages_fts) values('rebuild');
+`];
+function open(path) {
+  const db = new import_node_sqlite.DatabaseSync(path);
+  db.exec("pragma journal_mode=wal;pragma synchronous=normal;pragma foreign_keys=on;pragma busy_timeout=3000");
+  const cache = /* @__PURE__ */ new Map();
+  const prep = (sql) => {
+    let s = cache.get(sql);
+    if (!s) cache.set(sql, s = db.prepare(sql));
+    return s;
+  };
+  let depth = 0;
+  const api = {
+    get: (sql, ...a) => prep(sql).get(...a),
+    all: (sql, ...a) => prep(sql).all(...a),
+    run: (sql, ...a) => prep(sql).run(...a),
+    // Synchronous on purpose: no other request can interleave inside a transaction.
+    tx(fn) {
+      if (depth) return fn();
+      db.exec("begin immediate");
+      depth++;
+      try {
+        const r = fn();
+        db.exec("commit");
+        return r;
+      } catch (e) {
+        db.exec("rollback");
+        throw e;
+      } finally {
+        depth--;
+      }
+    },
+    close() {
+      cache.clear();
+      db.close();
+    }
+  };
+  let version = api.get("pragma user_version").user_version;
+  if (version > migrations.length) {
+    db.close();
+    throw Error("This database was created by a newer version of the app");
+  }
+  for (; version < migrations.length; version++) api.tx(() => {
+    db.exec(migrations[version]);
+    db.exec("pragma user_version=" + (version + 1));
+  });
+  const epoch = Date.UTC(2026, 0, 1);
+  let last = Math.max(...["users", "servers", "roles", "channels", "messages"].map((t) => api.get(`select coalesce(max(id),0) m from ${t}`).m));
+  api.id = () => last = Math.max(last + 1, (Date.now() - epoch) * 4096);
+  api.time = (id) => Math.floor(id / 4096) + epoch;
+  return api;
+}
+
+// chat/server/errors.js
+var Fail = class extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+};
+var need = (ok, status, message) => {
+  if (!ok) throw new Fail(status, message);
+};
+function text(value, name, { min = 1, max }) {
+  need(typeof value === "string", 400, name + " must be text");
+  const s = value.trim();
+  need(s.length >= min, 400, min > 1 ? `${name} needs at least ${min} characters` : name + " is required");
+  need(s.length <= max, 400, `${name} can have at most ${max} characters`);
+  return s;
+}
+function int(value, name, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
+  need(Number.isSafeInteger(value) && value >= min && value <= max, 400, name + " is not valid");
+  return value;
+}
+
+// chat/server/perms.js
+var P = { VIEW: 1, SEND: 2, MANAGE_MESSAGES: 4, MANAGE_CHANNELS: 8, MANAGE_SERVER: 16, MANAGE_ROLES: 32, KICK: 64, BAN: 128, INVITE: 256, CONNECT: 512, STREAM: 1024, MENTION_ALL: 2048, ADMIN: 4096, ATTACH: 8192 };
+var ALL = Object.values(P).reduce((a, b) => a | b, 0);
+var DEFAULT = P.VIEW | P.SEND | P.INVITE | P.CONNECT | P.STREAM | P.ATTACH;
+var DM = P.VIEW | P.SEND | P.CONNECT | P.STREAM | P.ATTACH;
+function permissions(db) {
+  const cache = /* @__PURE__ */ new Map();
+  const memo = (key, fn) => {
+    let v = cache.get(key);
+    if (v === void 0) {
+      if (cache.size > 5e4) cache.clear();
+      cache.set(key, v = fn());
+    }
+    return v;
+  };
+  const roleIds = (user, server) => memo(`r${user}:${server}`, () => db.all("select id,perms,position from roles where server_id=? and (everyone=1 or id in(select role_id from member_roles where server_id=? and user_id=?))", server, server, user));
+  const inServer = (user, server) => memo(`s${user}:${server}`, () => {
+    const s = db.get("select owner_id from servers s join members m on m.server_id=s.id where s.id=? and m.user_id=?", server, user);
+    if (!s) return 0;
+    if (s.owner_id === user) return ALL;
+    const bits = roleIds(user, server).reduce((a, r) => a | r.perms, 0);
+    return bits & P.ADMIN ? ALL : bits;
+  });
+  const inChannel = (user, channel) => memo(`c${user}:${channel}`, () => {
+    const c = db.get("select id,server_id from channels where id=?", channel);
+    if (!c) return 0;
+    if (!c.server_id) return db.get("select 1 from recipients where channel_id=? and user_id=?", channel, user) ? DM : 0;
+    const base = inServer(user, c.server_id);
+    if (!base || base === ALL) return base;
+    const mine = new Map(roleIds(user, c.server_id).map((r) => [r.id, r]));
+    const everyone = db.get("select id from roles where server_id=? and everyone=1", c.server_id).id;
+    let bits = base, allow = 0, deny = 0;
+    for (const o of db.all("select role_id,allow,deny from channel_overrides where channel_id=?", channel)) {
+      if (o.role_id === everyone) bits = bits & ~o.deny | o.allow;
+      else if (mine.has(o.role_id)) {
+        allow |= o.allow;
+        deny |= o.deny;
+      }
+    }
+    bits = bits & ~deny | allow;
+    return bits & P.VIEW ? bits : 0;
+  });
+  return {
+    clear: () => cache.clear(),
+    server: inServer,
+    channel: inChannel,
+    // Highest role position. Owners outrank everyone.
+    rank: (user, server) => db.get("select 1 from servers where id=? and owner_id=?", server, user) ? Infinity : Math.max(0, ...roleIds(user, server).map((r) => r.position)),
+    needServer(user, server, bit) {
+      const b = inServer(user, server);
+      need(b, 404, "Server not found");
+      need((b & bit) === bit, 403, "You do not have permission to do that");
+      return b;
+    },
+    // Hidden channels answer exactly like missing ones.
+    needChannel(user, channel, bit = P.VIEW) {
+      const b = inChannel(user, channel);
+      need(b & P.VIEW, 404, "Channel not found");
+      need((b & bit) === bit, 403, "You do not have permission to do that");
+      return b;
+    }
+  };
+}
+
+// chat/server/auth.js
+var import_node_crypto = require("node:crypto");
+var import_node_util = require("node:util");
+var derive = (0, import_node_util.promisify)(import_node_crypto.scrypt);
+var params = { N: 32768, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
+var DAY = 864e5;
+var LIFE = 30 * DAY;
+var digest = (t) => (0, import_node_crypto.createHash)("sha256").update(t).digest("base64url");
+async function hashPassword(password) {
+  const salt = (0, import_node_crypto.randomBytes)(16);
+  return `scrypt$${params.N}$${salt.toString("base64url")}$${(await derive(password.normalize("NFKC"), salt, 32, params)).toString("base64url")}`;
+}
+async function verify(password, stored) {
+  const [, N, salt, key] = stored.split("$"), expected = Buffer.from(key, "base64url");
+  return (0, import_node_crypto.timingSafeEqual)(await derive(password.normalize("NFKC"), Buffer.from(salt, "base64url"), 32, { ...params, N: +N }), expected);
+}
+var passwordRule = (p) => {
+  need(typeof p === "string" && p.length >= 10, 400, "Password needs at least 10 characters");
+  need(p.length <= 200, 400, "Password can have at most 200 characters");
+  return p;
+};
+function username(value) {
+  const name = text(value, "Username", { min: 2, max: 32 });
+  need(/^[a-z0-9_.]+$/i.test(name), 400, "Usernames can use letters, numbers, dots and underscores");
+  need(!["everyone", "here"].includes(name.toLowerCase()), 400, "That username is reserved");
+  return name.toLowerCase();
+}
+function auth(db) {
+  const decoy = hashPassword((0, import_node_crypto.randomBytes)(12).toString("hex"));
+  return {
+    async check(name, password) {
+      const user = typeof name === "string" ? db.get("select id,password from users where username=?", name.trim()) : void 0;
+      const ok = await verify(typeof password === "string" ? password.slice(0, 200) : "", user?.password ?? await decoy);
+      need(user && ok, 401, "Wrong username or password");
+      return user.id;
+    },
+    confirm: async (id, password) => need(typeof password === "string" && await verify(password.slice(0, 200), db.get("select password from users where id=?", id).password), 403, "Wrong password"),
+    issue(user, agent = "") {
+      const token = (0, import_node_crypto.randomBytes)(32).toString("base64url"), now = Date.now();
+      db.run("delete from sessions where seen<?", now - LIFE);
+      db.run("insert into sessions(hash,user_id,created,seen,agent) values(?,?,?,?,?)", digest(token), user, now, now, String(agent).slice(0, 200));
+      return token;
+    },
+    session(token) {
+      if (typeof token !== "string" || token.length !== 43) return;
+      const hash = digest(token), s = db.get("select user_id,seen from sessions where hash=?", hash), now = Date.now();
+      if (!s || s.seen < now - LIFE) return;
+      if (now - s.seen > DAY / 24) db.run("update sessions set seen=? where hash=?", now, hash);
+      return { user: s.user_id, hash };
+    }
+  };
+}
+
+// chat/server/limits.js
+function limiter(now = Date.now) {
+  const buckets = /* @__PURE__ */ new Map();
+  function take(key, count, seconds) {
+    const t = now(), b = buckets.get(key) ?? { tokens: count, at: t, full: 0 };
+    b.tokens = Math.min(count, b.tokens + (t - b.at) / 1e3 * count / seconds);
+    b.at = t;
+    b.full = t + seconds * 1e3;
+    buckets.set(key, b);
+    if (b.tokens < 1) throw new Fail(429, "Too many requests. Try again in a moment.");
+    b.tokens--;
+  }
+  const sweep = setInterval(() => {
+    const t = now();
+    for (const [k, b] of buckets) if (b.full < t) buckets.delete(k);
+  }, 6e4);
+  sweep.unref();
+  return { take, stop: () => clearInterval(sweep) };
+}
+
+// node_modules/ws/wrapper.mjs
+var import_stream = __toESM(require_stream(), 1);
+var import_extension = __toESM(require_extension(), 1);
+var import_permessage_deflate = __toESM(require_permessage_deflate(), 1);
+var import_receiver = __toESM(require_receiver(), 1);
+var import_sender = __toESM(require_sender(), 1);
+var import_subprotocol = __toESM(require_subprotocol(), 1);
+var import_websocket = __toESM(require_websocket(), 1);
+var import_websocket_server = __toESM(require_websocket_server(), 1);
+
+// chat/server/gateway.js
+function gateway({ db, perms, snapshot, onMessage, onOffline, beforeSync }) {
+  const wss = new import_websocket_server.default({ noServer: true, maxPayload: 128 * 1024 }), users = /* @__PURE__ */ new Map();
+  let closed = false;
+  const online = (user) => users.has(user);
+  function push(c, raw2) {
+    if (c.readyState !== 1) return;
+    if (c.bufferedAmount > 4 * 1024 * 1024) return c.terminate();
+    c.send(raw2);
+  }
+  const raw = (type, data) => JSON.stringify({ type, data });
+  const toUsers = (ids, type, data) => {
+    const body = raw(type, data);
+    for (const id of new Set(ids)) for (const c of users.get(id) ?? []) push(c, body);
+  };
+  const membersOf = (server) => db.all("select user_id from members where server_id=?", server).map((r) => r.user_id);
+  const audience = (channel) => [...users.keys()].filter((u) => perms.channel(u, channel) & P.VIEW);
+  const peersOf = (user) => db.all("select distinct b.user_id id from members a join members b on a.server_id=b.server_id where a.user_id=?1 union select b.user_id from recipients a join recipients b on a.channel_id=b.channel_id where a.user_id=?1 union select other_id from relations where user_id=?1 and kind='friend'", user).map((r) => r.id);
+  const api = {
+    wss,
+    online,
+    connections: (user) => [...users.get(user) ?? []],
+    toUsers,
+    audience,
+    membersOf,
+    peersOf,
+    toChannel: (channel, type, data) => toUsers(audience(channel), type, data),
+    toServer: (server, type, data) => toUsers(membersOf(server), type, data),
+    // Structure changed: each person gets a fresh view limited to what they may see.
+    resync(ids) {
+      beforeSync?.();
+      for (const id of new Set(ids)) {
+        const set = users.get(id);
+        if (set?.size) {
+          const body = raw("sync", snapshot(id));
+          for (const c of set) push(c, body);
+        }
+      }
+    },
+    drop(user, hash) {
+      for (const c of [...users.get(user) ?? []]) if (!hash || c.session === hash) c.close(4001, "Signed out");
+    },
+    accept(req, socket, head, session) {
+      wss.handleUpgrade(req, socket, head, (c) => {
+        c.user = session.user;
+        c.session = session.hash;
+        c.alive = true;
+        c.budget = 60;
+        const first = !online(c.user);
+        if (first) users.set(c.user, /* @__PURE__ */ new Set());
+        users.get(c.user).add(c);
+        c.on("pong", () => c.alive = true);
+        c.on("error", () => c.terminate());
+        c.on("message", (data) => {
+          if (--c.budget < 0) return c.close(4008, "Too many messages");
+          try {
+            onMessage?.(c, JSON.parse(data));
+          } catch {
+            c.close(4e3, "Bad message");
+          }
+        });
+        c.on("close", () => {
+          if (closed) return;
+          const set = users.get(c.user);
+          set?.delete(c);
+          onOffline?.(c);
+          if (set && !set.size) {
+            users.delete(c.user);
+            toUsers(peersOf(c.user), "presence", { user: c.user, online: false });
+          }
+        });
+        push(c, raw("ready", snapshot(c.user)));
+        if (first) toUsers(peersOf(c.user).filter((u) => u !== c.user), "presence", { user: c.user, online: true });
+      });
+    },
+    close() {
+      closed = true;
+      clearInterval(beat);
+      clearInterval(refill);
+      for (const c of wss.clients) c.terminate();
+      wss.close();
+    }
+  };
+  const beat = setInterval(() => {
+    for (const c of wss.clients) {
+      if (!c.alive) c.terminate();
+      else {
+        c.alive = false;
+        c.ping();
+      }
+    }
+  }, 25e3);
+  const refill = setInterval(() => {
+    for (const c of wss.clients) c.budget = Math.min(240, c.budget + 60);
+  }, 1e3);
+  beat.unref();
+  refill.unref();
+  return api;
+}
+
+// chat/server/api.js
+var import_node_crypto2 = require("node:crypto");
+var publicUser = "id,username,display,bio,color,avatar";
+function build({ db, perms, auth: auth2, limits, config }) {
+  const routes = [];
+  const route = (method, path, fn, open2 = false) => routes.push({ method, open: open2, fn, match: new RegExp("^/api" + path.replace(/:(\w+)/g, (_, n) => `(?<${n}>[^/]+)`) + "$") });
+  const ctx = { db, perms, route };
+  const getUser = (id) => db.get(`select ${publicUser} from users where id=?`, id);
+  const marks = (n) => Array(n).fill("?").join(",");
+  function snapshot(user) {
+    const servers = db.all("select s.id,s.name,s.icon,s.owner_id owner from servers s join members m on m.server_id=s.id where m.user_id=? order by m.joined,s.id", user).map((s) => ({
+      ...s,
+      perms: perms.server(user, s.id),
+      roles: db.all("select id,name,color,position,perms,everyone from roles where server_id=? order by position desc,id", s.id),
+      members: db.all("select m.user_id id,m.joined,(select json_group_array(role_id) from member_roles r where r.server_id=m.server_id and r.user_id=m.user_id) roles from members m where server_id=?", s.id).map((m) => ({ ...m, roles: JSON.parse(m.roles) }))
+    }));
+    const rows = db.all("select id,server_id server,kind,name,topic,parent_id parent,position,last_message last from channels where server_id in(select server_id from members where user_id=?1) or id in(select channel_id from recipients where user_id=?1) order by position,id", user);
+    const reads = new Map(db.all("select channel_id,message_id from reads where user_id=?", user).map((r) => [r.channel_id, r.message_id]));
+    const pings = new Map(db.all("select m.channel_id,count(*) n from mentions m left join reads r on r.user_id=m.user_id and r.channel_id=m.channel_id where m.user_id=? and m.message_id>coalesce(r.message_id,0) group by m.channel_id", user).map((r) => [r.channel_id, r.n]));
+    const channels = rows.map((c) => ({
+      ...c,
+      perms: perms.channel(user, c.id),
+      read: reads.get(c.id) ?? 0,
+      mentions: pings.get(c.id) ?? 0,
+      ...c.server ? {} : { recipients: db.all("select user_id from recipients where channel_id=?", c.id).map((r) => r.user_id) }
+    })).filter((c) => c.perms & P.VIEW);
+    const people = /* @__PURE__ */ new Set([user, ...servers.flatMap((s) => s.members.map((m) => m.id)), ...channels.flatMap((c) => c.recipients ?? [])]);
+    const out = { me: user, servers, channels, users: db.all(`select ${publicUser} from users where id in(select value from json_each(?))`, JSON.stringify([...people])), online: [...people].filter(ctx.gateway.online) };
+    for (const extend of ctx.extend) Object.assign(out, extend(user, out));
+    return out;
+  }
+  ctx.extend = [];
+  function hydrate(rows, viewer) {
+    if (!rows.length) return [];
+    const ids = rows.map((r) => r.id), reactions = /* @__PURE__ */ new Map();
+    for (const r of db.all(`select message_id,emoji,count(*) count,max(user_id=?) mine from reactions where message_id in(${marks(ids.length)}) group by message_id,emoji order by min(created)`, viewer, ...ids)) {
+      if (!reactions.has(r.message_id)) reactions.set(r.message_id, []);
+      reactions.get(r.message_id).push({ emoji: r.emoji, count: r.count, mine: !!r.mine });
+    }
+    const replies = [...new Set(rows.map((r) => r.reply_to).filter(Boolean))];
+    const quoted = new Map(replies.length ? db.all(`select id,channel_id,author_id author,substr(content,1,200) content from messages where id in(${marks(replies.length)})`, ...replies).map((r) => [r.id, r]) : []);
+    const out = rows.map((r) => {
+      const q = quoted.get(r.reply_to);
+      return {
+        id: r.id,
+        channel: r.channel_id,
+        author: r.author_id,
+        content: r.content,
+        time: db.time(r.id),
+        edited: r.edited ?? void 0,
+        pinned: !!r.pinned || void 0,
+        reactions: reactions.get(r.id) ?? [],
+        reply: r.reply_to ? { id: r.reply_to, author: q?.author, content: q?.content } : void 0
+      };
+    });
+    for (const f of ctx.decorate) f(out);
+    return out;
+  }
+  ctx.decorate = [];
+  const message = (id) => db.get("select * from messages where id=?", id);
+  function visibleMessage(user, id, bit = P.VIEW) {
+    const m = message(id);
+    need(m, 404, "Message not found");
+    const bits = perms.channel(user, m.channel_id);
+    need(bits & P.VIEW, 404, "Message not found");
+    need((bits & bit) === bit, 403, "You do not have permission to do that");
+    return m;
+  }
+  const authors = (rows) => {
+    const ids = [...new Set(rows.flatMap((m) => [m.author, m.reply?.author]).filter(Boolean))];
+    return ids.length ? db.all(`select ${publicUser} from users where id in(${marks(ids.length)})`, ...ids) : [];
+  };
+  function mentioned(content, channel, author) {
+    const everyone = /(^|\s)@(everyone|here)\b/.test(content) && perms.channel(author, channel) & P.MENTION_ALL;
+    const names = [...new Set([...content.matchAll(/(?<![\w.@])@([a-z0-9_.]{2,32})/gi)].map((m) => m[1].toLowerCase().replace(/[.]+$/, "")))].slice(0, 50);
+    const c = db.get("select server_id from channels where id=?", channel);
+    const pool = c.server_id ? db.all("select u.id,u.username from users u join members m on m.user_id=u.id where m.server_id=?", c.server_id) : db.all("select u.id,u.username from users u join recipients r on r.user_id=u.id where r.channel_id=?", channel);
+    return pool.filter((u) => u.id !== author && (!c.server_id || everyone || names.includes(u.username)) && perms.channel(u.id, channel) & P.VIEW).map((u) => u.id);
+  }
+  function post(user, channel, body) {
+    const bits = perms.needChannel(user, channel, P.VIEW | P.SEND), c = db.get("select kind from channels where id=?", channel);
+    need(c.kind !== "category", 400, "Pick a channel to send messages in");
+    const nonce = body.nonce === void 0 ? null : text(body.nonce, "Nonce", { max: 64 });
+    const dup = nonce && db.get("select * from messages where channel_id=? and author_id=? and nonce=? and id>?", channel, user, nonce, db.id() - 6e5 * 4096);
+    if (dup) return hydrate([dup], user)[0];
+    for (const f of ctx.beforePost) f(user, channel, body, bits);
+    const content = text(body.content ?? "", "Message", { min: body.files?.length ? 0 : 1, max: 4e3 });
+    if (body.reply !== void 0) need(message(int(body.reply, "Reply"))?.channel_id === channel, 400, "That message is no longer here");
+    const id = db.id(), targets = mentioned(content, channel, user);
+    db.tx(() => {
+      db.run("insert into messages(id,channel_id,author_id,content,reply_to,nonce) values(?,?,?,?,?,?)", id, channel, user, content, body.reply ?? null, nonce);
+      for (const t of targets) db.run("insert into mentions(message_id,user_id,channel_id) values(?,?,?)", id, t, channel);
+      db.run("update channels set last_message=? where id=?", id, channel);
+      db.run("insert into reads values(?,?,?) on conflict do update set message_id=excluded.message_id", user, channel, id);
+      for (const f of ctx.onPost) f(user, channel, id, body);
+    });
+    const m = hydrate([message(id)], 0)[0];
+    ctx.gateway.toChannel(channel, "message", { message: m, user: getUser(user), mentions: targets, nonce: nonce ?? void 0 });
+    return m;
+  }
+  ctx.beforePost = [];
+  ctx.onPost = [];
+  function invite(code) {
+    const i = typeof code === "string" ? db.get("select * from invites where code=?", code) : void 0;
+    need(i && (!i.expires || i.expires > Date.now()) && (!i.max_uses || i.uses < i.max_uses), 404, "This invite is invalid or has expired");
+    return i;
+  }
+  function join4(user, i) {
+    need(!db.get("select 1 from bans where server_id=? and user_id=?", i.server_id, user), 403, "You are banned from this server");
+    if (db.get("select 1 from members where server_id=? and user_id=?", i.server_id, user)) return false;
+    need(db.get("select count(*) n from members where user_id=?", user).n < 100, 400, "You have reached the 100 server limit");
+    db.run("insert into members values(?,?,?)", i.server_id, user, Date.now());
+    db.run("update invites set uses=uses+1 where code=?", i.code);
+    db.run("insert into reads select ?,id,last_message from channels where server_id=? on conflict do update set message_id=excluded.message_id", user, i.server_id);
+    perms.clear();
+    return true;
+  }
+  const joined = (server) => ctx.gateway.resync(ctx.gateway.membersOf(server));
+  const empty = () => !db.get("select 1 from users");
+  route("GET", "/setup", () => ({ first: empty(), open: config.open }), true);
+  route("POST", "/register", async ({ body, ip, agent }) => {
+    limits.take("register:" + ip, 10, 3600);
+    const name = username(body.username), password = passwordRule(body.password), display = text(body.display || name, "Display name", { max: 32 });
+    const allowed = () => {
+      if (!empty() && (body.invite || !config.open)) {
+        need(body.invite, 403, "You need an invite to create an account here");
+        return invite(body.invite);
+      }
+    };
+    allowed();
+    const hash = await hashPassword(password), id = db.id();
+    const server = db.tx(() => {
+      const i = allowed();
+      need(!db.get("select 1 from users where username=?", name), 409, "That username is taken");
+      db.run("insert into users(id,username,display,password,color,created) values(?,?,?,?,?,?)", id, name, display, hash, Math.floor(Math.random() * 8), Date.now());
+      if (i) join4(id, i);
+      return i?.server_id;
+    });
+    if (server) joined(server);
+    return { status: 201, token: auth2.issue(id, agent), body: { user: getUser(id), server } };
+  }, true);
+  route("POST", "/login", async ({ body, ip, agent }) => {
+    limits.take("login:" + ip, 20, 300);
+    if (typeof body.username === "string") limits.take("login-name:" + body.username.trim().toLowerCase().slice(0, 40), 10, 300);
+    const id = await auth2.check(body.username, body.password);
+    return { token: auth2.issue(id, agent), body: { user: getUser(id) } };
+  }, true);
+  route("POST", "/logout", ({ user, session }) => {
+    db.run("delete from sessions where hash=?", session);
+    ctx.gateway.drop(user, session);
+    return { token: "", body: {} };
+  });
+  route("GET", "/me", ({ user }) => ({ body: { user: getUser(user) } }));
+  route("PATCH", "/me", ({ user, body }) => {
+    const old = getUser(user);
+    db.run("update users set display=?,bio=?,color=? where id=?", body.display === void 0 ? old.display : text(body.display, "Display name", { max: 32 }), body.bio === void 0 ? old.bio : text(body.bio, "Bio", { min: 0, max: 300 }), body.color === void 0 ? old.color : int(body.color, "Color", { max: 7 }), user);
+    const now = getUser(user);
+    ctx.gateway.toUsers([user, ...ctx.gateway.peersOf(user)], "user", now);
+    return { body: { user: now } };
+  });
+  route("POST", "/me/password", async ({ user, body, session }) => {
+    limits.take("password:" + user, 5, 300);
+    await auth2.confirm(user, body.current);
+    const hash = await hashPassword(passwordRule(body.password));
+    db.run("update users set password=? where id=?", hash, user);
+    const others = db.all("select hash from sessions where user_id=? and hash<>?", user, session);
+    for (const s of others) {
+      db.run("delete from sessions where hash=?", s.hash);
+      ctx.gateway.drop(user, s.hash);
+    }
+    return { body: { signedOut: others.length } };
+  });
+  route("POST", "/servers", ({ user, body }) => {
+    limits.take("server:" + user, 10, 3600);
+    const name = text(body.name, "Server name", { max: 60 }), id = db.id();
+    db.tx(() => {
+      db.run("insert into servers(id,name,owner_id) values(?,?,?)", id, name, user);
+      db.run("insert into members values(?,?,?)", id, user, Date.now());
+      db.run("insert into roles(id,server_id,name,position,perms,everyone) values(?,?,?,0,?,1)", db.id(), id, "everyone", DEFAULT);
+      const text2 = db.id(), voice2 = db.id();
+      const add = (cid, kind, n, parent, pos) => db.run("insert into channels(id,server_id,kind,name,parent_id,position) values(?,?,?,?,?,?)", cid, id, kind, n, parent, pos);
+      add(text2, "category", "Text channels", null, 0);
+      add(voice2, "category", "Voice channels", null, 1);
+      add(db.id(), "text", "general", text2, 0);
+      add(db.id(), "voice", "Lounge", voice2, 0);
+    });
+    perms.clear();
+    ctx.gateway.resync([user]);
+    return { status: 201, body: { id } };
+  });
+  route("PATCH", "/servers/:server", ({ user, p, body }) => {
+    perms.needServer(user, p.server, P.MANAGE_SERVER);
+    db.run("update servers set name=? where id=?", text(body.name, "Server name", { max: 60 }), p.server);
+    joined(p.server);
+    return { body: {} };
+  });
+  route("DELETE", "/servers/:server", ({ user, p }) => {
+    perms.needServer(user, p.server, 0);
+    need(db.get("select owner_id from servers where id=?", p.server).owner_id === user, 403, "Only the owner can delete a server");
+    const people = ctx.gateway.membersOf(p.server);
+    for (const f of ctx.onServerDelete) f(p.server);
+    db.run("delete from servers where id=?", p.server);
+    perms.clear();
+    ctx.gateway.resync(people);
+    return { body: {} };
+  });
+  ctx.onServerDelete = [];
+  ctx.onLeave = [];
+  ctx.remove = (user, server) => {
+    const people = ctx.gateway.membersOf(server);
+    db.run("delete from members where server_id=? and user_id=?", server, user);
+    perms.clear();
+    for (const f of ctx.onLeave) f(user, server);
+    ctx.gateway.resync(people);
+  };
+  route("DELETE", "/servers/:server/members/me", ({ user, p }) => {
+    perms.needServer(user, p.server, 0);
+    need(db.get("select owner_id from servers where id=?", p.server).owner_id !== user, 400, "Owners cannot leave. Delete the server instead.");
+    ctx.remove(user, p.server);
+    return { body: {} };
+  });
+  const parentIn = (value, server, kind) => {
+    if (value === null || value === void 0) return null;
+    need(kind !== "category", 400, "Categories cannot be nested");
+    need(db.get("select 1 from channels where id=? and server_id=? and kind='category'", int(value, "Category"), server), 400, "Category not found");
+    return value;
+  };
+  const channelName = (value, kind) => {
+    const n = text(value, "Channel name", { max: 60 });
+    return kind === "text" ? n.toLowerCase().replace(/\s+/g, "-") : n;
+  };
+  route("POST", "/servers/:server/channels", ({ user, p, body }) => {
+    perms.needServer(user, p.server, P.MANAGE_CHANNELS);
+    need(["text", "voice", "category"].includes(body.kind), 400, "Pick a channel type");
+    need(db.get("select count(*) n from channels where server_id=?", p.server).n < 200, 400, "This server has reached the 200 channel limit");
+    const id = db.id(), name = channelName(body.name, body.kind), parent = parentIn(body.parent, p.server, body.kind);
+    db.run("insert into channels(id,server_id,kind,name,parent_id,position) values(?,?,?,?,?,(select coalesce(max(position),-1)+1 from channels where server_id=? and parent_id is ?))", id, p.server, body.kind, name, parent, p.server, parent);
+    if (body.private === true) {
+      const everyone = db.get("select id from roles where server_id=? and everyone=1", p.server).id;
+      db.run("insert into channel_overrides values(?,?,0,?)", id, everyone, P.VIEW);
+      const own = perms.server(user, p.server) !== ALL && db.get("select r.id from roles r join member_roles m on m.role_id=r.id where r.server_id=? and m.user_id=? order by position desc limit 1", p.server, user);
+      if (own) db.run("insert into channel_overrides values(?,?,?,0)", id, own.id, P.VIEW);
+    }
+    perms.clear();
+    joined(p.server);
+    return { status: 201, body: { id } };
+  });
+  const serverChannel = (user, id, bit) => {
+    perms.needChannel(user, id, bit);
+    const c = db.get("select * from channels where id=?", id);
+    need(c.server_id, 400, "This is not a server channel");
+    return c;
+  };
+  route("PATCH", "/channels/:channel", ({ user, p, body }) => {
+    const c = serverChannel(user, p.channel, P.MANAGE_CHANNELS);
+    db.run(
+      "update channels set name=?,topic=?,parent_id=?,position=? where id=?",
+      body.name === void 0 ? c.name : channelName(body.name, c.kind),
+      body.topic === void 0 ? c.topic : text(body.topic, "Topic", { min: 0, max: 300 }),
+      body.parent === void 0 ? c.parent_id : parentIn(body.parent, c.server_id, c.kind),
+      body.position === void 0 ? c.position : int(body.position, "Position", { max: 1e4 }),
+      c.id
+    );
+    joined(c.server_id);
+    return { body: {} };
+  });
+  route("DELETE", "/channels/:channel", ({ user, p }) => {
+    const c = serverChannel(user, p.channel, P.MANAGE_CHANNELS);
+    for (const f of ctx.onChannelDelete) f(c.id);
+    db.run("delete from channels where id=?", c.id);
+    perms.clear();
+    joined(c.server_id);
+    return { body: {} };
+  });
+  ctx.onChannelDelete = [];
+  route("GET", "/channels/:channel/messages", ({ user, p, query }) => {
+    perms.needChannel(user, p.channel);
+    const limit = int(Number(query.get("limit") ?? 50), "Limit", { min: 1, max: 100 });
+    const at = (n) => query.has(n) ? int(Number(query.get(n)), n) : void 0;
+    const before = at("before"), after = at("after"), around = at("around");
+    const older = (b, n) => db.all("select * from messages where channel_id=? and id<? order by id desc limit ?", p.channel, b, n).reverse();
+    const newer = (a, n) => db.all("select * from messages where channel_id=? and id>? order by id limit ?", p.channel, a, n);
+    const rows = around !== void 0 ? [...older(around + 1, Math.ceil(limit / 2)), ...newer(around, Math.floor(limit / 2))] : after !== void 0 ? newer(after, limit) : older(before ?? Number.MAX_SAFE_INTEGER, limit);
+    const messages = hydrate(rows, user);
+    return { body: { messages, users: authors(messages) } };
+  });
+  route("POST", "/channels/:channel/messages", ({ user, p, body }) => {
+    limits.take("message:" + user, 10, 8);
+    return { status: 201, body: { message: post(user, p.channel, body) } };
+  });
+  route("PATCH", "/messages/:message", ({ user, p, body }) => {
+    limits.take("edit:" + user, 20, 20);
+    const m = visibleMessage(user, p.message, P.SEND);
+    need(m.author_id === user, 403, "You can only edit your own messages");
+    db.run("update messages set content=?,edited=? where id=?", text(body.content, "Message", { max: 4e3 }), Date.now(), m.id);
+    const now = message(m.id);
+    ctx.gateway.toChannel(m.channel_id, "edit", { id: m.id, channel: m.channel_id, content: now.content, edited: now.edited });
+    return { body: {} };
+  });
+  route("DELETE", "/messages/:message", ({ user, p }) => {
+    const m = visibleMessage(user, p.message);
+    need(m.author_id === user || perms.channel(user, m.channel_id) & P.MANAGE_MESSAGES, 403, "You do not have permission to do that");
+    for (const f of ctx.onMessageDelete) f(m.id);
+    db.run("delete from messages where id=?", m.id);
+    ctx.gateway.toChannel(m.channel_id, "delete", { id: m.id, channel: m.channel_id });
+    return { body: {} };
+  });
+  ctx.onMessageDelete = [];
+  route("PUT", "/messages/:message/pin", ({ user, p, body }) => {
+    const m = visibleMessage(user, p.message), dm = !db.get("select server_id from channels where id=?", m.channel_id).server_id;
+    need(dm || perms.channel(user, m.channel_id) & P.MANAGE_MESSAGES, 403, "You do not have permission to do that");
+    const pinned = body.pinned !== false;
+    if (pinned) need(db.get("select count(*) n from messages where channel_id=? and pinned=1", m.channel_id).n < 50, 400, "A channel can have at most 50 pins");
+    db.run("update messages set pinned=? where id=?", +pinned, m.id);
+    ctx.gateway.toChannel(m.channel_id, "pin", { id: m.id, channel: m.channel_id, pinned });
+    return { body: {} };
+  });
+  route("GET", "/channels/:channel/pins", ({ user, p }) => {
+    perms.needChannel(user, p.channel);
+    const messages = hydrate(db.all("select * from messages where channel_id=? and pinned=1 order by id desc", p.channel), user);
+    return { body: { messages, users: authors(messages) } };
+  });
+  const react = (on) => ({ user, p }) => {
+    limits.take("react:" + user, 20, 10);
+    const m = visibleMessage(user, p.message, P.SEND), emoji = p.emoji;
+    need(emoji.length <= 32 && new RegExp("^\\p{RGI_Emoji}$", "v").test(emoji), 400, "That is not an emoji");
+    if (on) {
+      const known = db.all("select distinct emoji from reactions where message_id=?", m.id).map((r) => r.emoji);
+      need(known.includes(emoji) || known.length < 20, 400, "A message can have at most 20 different reactions");
+      db.run("insert or ignore into reactions values(?,?,?,?)", m.id, emoji, user, Date.now());
+    } else db.run("delete from reactions where message_id=? and emoji=? and user_id=?", m.id, emoji, user);
+    const count = db.get("select count(*) n from reactions where message_id=? and emoji=?", m.id, emoji).n;
+    ctx.gateway.toChannel(m.channel_id, "reaction", { id: m.id, channel: m.channel_id, emoji, user, on, count });
+    return { body: {} };
+  };
+  route("PUT", "/messages/:message/reactions/:emoji", react(true));
+  route("DELETE", "/messages/:message/reactions/:emoji", react(false));
+  route("POST", "/channels/:channel/typing", ({ user, p }) => {
+    limits.take("typing:" + user, 5, 10);
+    perms.needChannel(user, p.channel, P.VIEW | P.SEND);
+    ctx.gateway.toUsers(ctx.gateway.audience(p.channel).filter((u) => u !== user), "typing", { channel: p.channel, user });
+    return { body: {} };
+  });
+  route("PUT", "/channels/:channel/read", ({ user, p, body }) => {
+    perms.needChannel(user, p.channel);
+    const id = Math.min(int(body.message, "Message"), db.get("select last_message from channels where id=?", p.channel).last_message);
+    db.run("insert into reads values(?,?,?) on conflict do update set message_id=max(message_id,excluded.message_id)", user, p.channel, id);
+    ctx.gateway.toUsers([user], "read", { channel: p.channel, message: id });
+    return { body: {} };
+  });
+  route("POST", "/servers/:server/invites", ({ user, p, body }) => {
+    perms.needServer(user, p.server, P.INVITE);
+    limits.take("invite:" + user, 20, 3600);
+    const code = (0, import_node_crypto2.randomBytes)(9).toString("base64url"), hours = int(body.hours ?? 168, "Expiry", { max: 8760 }), uses = int(body.uses ?? 0, "Uses", { max: 1e3 });
+    db.run("delete from invites where expires<?", Date.now());
+    db.run("insert into invites(code,server_id,creator_id,expires,max_uses) values(?,?,?,?,?)", code, p.server, user, hours ? Date.now() + hours * 36e5 : null, uses || null);
+    return { status: 201, body: { code } };
+  });
+  route("GET", "/invites/:code", ({ p, ip }) => {
+    limits.take("peek:" + ip, 30, 60);
+    const i = invite(p.code);
+    return { body: db.get("select s.id,s.name,(select count(*) from members where server_id=s.id) members,u.display inviter from servers s,users u where s.id=? and u.id=?", i.server_id, i.creator_id) };
+  }, true);
+  route("POST", "/invites/:code", ({ user, p }) => {
+    limits.take("join:" + user, 20, 600);
+    const i = invite(p.code);
+    if (db.tx(() => join4(user, i))) joined(i.server_id);
+    return { body: { server: i.server_id } };
+  });
+  Object.assign(ctx, { snapshot, hydrate, authors, getUser, visibleMessage, message, post, limits, auth: auth2, config, serverChannel, joined });
+  ctx.handle = async (method, path, req) => {
+    let known = false;
+    for (const r of routes) {
+      const m = r.match.exec(path);
+      if (!m) continue;
+      known = true;
+      if (r.method !== method) continue;
+      need(r.open || req.user, 401, "Sign in to continue");
+      const p = {};
+      for (const [k, v] of Object.entries(m.groups ?? {})) {
+        let s;
+        try {
+          s = decodeURIComponent(v);
+        } catch {
+          throw new Fail(400, "Bad address");
+        }
+        p[k] = ["server", "channel", "message", "role", "user", "file"].includes(k) ? int(/^\d+$/.test(s) ? Number(s) : NaN, "Address") : s;
+      }
+      return r.fn({ ...req, p });
+    }
+    throw new Fail(known ? 405 : 404, known ? "Method not allowed" : "Not found");
+  };
+  return ctx;
+}
+
+// chat/server/voice.js
+var import_node_crypto3 = require("node:crypto");
+function voice(ctx, { ice = [], turn, limit = 10 } = {}) {
+  const { db, perms } = ctx, rooms = /* @__PURE__ */ new Map();
+  const view = (channel) => [...rooms.get(channel)?.values() ?? []].map(({ peer, user, muted, deaf, screen, camera }) => ({ peer, user, muted, deaf, screen, camera }));
+  const tell = (c, type, data) => {
+    if (c.readyState === 1) c.send(JSON.stringify({ type, data }));
+  };
+  const announce = (channel) => ctx.gateway.toChannel(channel, "voice", { channel, members: view(channel) });
+  function leave(c, reason) {
+    const v = c.voice;
+    if (!v) return;
+    c.voice = null;
+    const room = rooms.get(v.channel);
+    room?.delete(v.peer);
+    if (room && !room.size) rooms.delete(v.channel);
+    if (reason) tell(c, "voice:left", { reason });
+    announce(v.channel);
+  }
+  function servers() {
+    if (!turn?.urls?.length) return ice;
+    const username2 = Math.floor(Date.now() / 1e3) + 43200 + ":" + (0, import_node_crypto3.randomBytes)(6).toString("hex");
+    return [...ice, { urls: turn.urls, username: username2, credential: (0, import_node_crypto3.createHmac)("sha1", turn.secret).update(username2).digest("base64") }];
+  }
+  const flags = (v, d, bits) => {
+    for (const k of ["muted", "deaf"]) if (typeof d[k] === "boolean") v[k] = d[k];
+    for (const k of ["screen", "camera"]) if (typeof d[k] === "boolean") v[k] = d[k] && !!(bits & P.STREAM);
+  };
+  const actions = {
+    "voice:join"(c, d) {
+      const channel = d.channel, bits = Number.isSafeInteger(channel) ? perms.channel(c.user, channel) : 0;
+      const kind = bits && db.get("select kind from channels where id=?", channel).kind;
+      if (!(bits & P.CONNECT) || !["voice", "dm", "group"].includes(kind)) return tell(c, "voice:left", { reason: "You cannot join this voice channel" });
+      leave(c);
+      for (const other of ctx.gateway.connections(c.user)) leave(other, "You joined voice somewhere else");
+      if (!rooms.has(channel)) rooms.set(channel, /* @__PURE__ */ new Map());
+      const room = rooms.get(channel);
+      if (room.size >= limit) {
+        return tell(c, "voice:left", { reason: `This voice channel is full (${limit} people)` });
+      }
+      const v = { peer: (0, import_node_crypto3.randomBytes)(9).toString("base64url"), user: c.user, channel, conn: c, muted: false, deaf: false, screen: false, camera: false };
+      flags(v, d, bits);
+      const others = view(channel);
+      room.set(v.peer, v);
+      c.voice = v;
+      tell(c, "voice:ready", { channel, peer: v.peer, peers: others, ice: servers() });
+      announce(channel);
+    },
+    "voice:leave"(c) {
+      leave(c);
+    },
+    "voice:state"(c, d) {
+      if (!c.voice) return;
+      flags(c.voice, d, perms.channel(c.user, c.voice.channel));
+      announce(c.voice.channel);
+    },
+    "voice:signal"(c, d) {
+      const to = c.voice && rooms.get(c.voice.channel)?.get(d.to);
+      if (to && to !== c.voice && d.data && typeof d.data === "object") tell(to.conn, "voice:signal", { from: c.voice.peer, data: d.data });
+    }
+  };
+  function sweep() {
+    for (const [channel, room] of [...rooms]) for (const v of [...room.values()]) {
+      const bits = perms.channel(v.user, channel);
+      if (!(bits & P.CONNECT)) leave(v.conn, "You no longer have access to this voice channel");
+      else if (!(bits & P.STREAM) && (v.screen || v.camera)) {
+        v.screen = v.camera = false;
+        announce(channel);
+      }
+    }
+  }
+  ctx.extend.push((_, out) => ({ voice: Object.fromEntries(out.channels.filter((c) => rooms.has(c.id)).map((c) => [c.id, view(c.id)])) }));
+  return { onMessage: (c, m) => {
+    if (m && Object.hasOwn(actions, m.type) && m.data && typeof m.data === "object") actions[m.type](c, m.data);
+  }, onOffline: (c) => leave(c), sweep, rooms };
+}
+
+// chat/server/files.js
+var import_node_fs = require("node:fs");
+var import_promises = require("node:fs/promises");
+var import_node_crypto4 = require("node:crypto");
+var import_node_path = require("node:path");
+var import_promises2 = require("node:stream/promises");
+function sniff(b) {
+  const at = (s, i = 0) => b.toString("latin1", i, i + s.length) === s;
+  if (at("\x89PNG\r\n\n")) return "image/png";
+  if (at("\xFF\xD8\xFF")) return "image/jpeg";
+  if (at("GIF87a") || at("GIF89a")) return "image/gif";
+  if (at("RIFF") && at("WEBP", 8)) return "image/webp";
+  if (at("RIFF") && at("WAVE", 8)) return "audio/wav";
+  if (at("ftyp", 4)) return at("M4A", 8) ? "audio/mp4" : "video/mp4";
+  if (at("E\xDF\xA3")) return "video/webm";
+  if (at("OggS")) return "audio/ogg";
+  if (at("ID3") || b[0] === 255 && (b[1] & 230) === 226) return "audio/mpeg";
+  return "application/octet-stream";
+}
+function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 * 1024 }) {
+  const { db, perms, limits } = ctx, path = (id) => (0, import_node_path.join)(dir, id), busy = /* @__PURE__ */ new Map();
+  (0, import_node_fs.mkdirSync)(dir, { recursive: true, mode: 448 });
+  const erase = (ids) => {
+    for (const { id } of ids) (0, import_promises.unlink)(path(id)).catch(() => {
+    });
+  };
+  async function receive(req, user, max) {
+    const claimed = Number(req.headers["content-length"]);
+    need(claimed > 0, 411, "The file is empty");
+    need(claimed <= max, 413, `Files can be at most ${Math.round(max / 1048576)} MB`);
+    need((busy.get(user) ?? 0) < 4, 429, "Wait for your other uploads to finish");
+    const used = db.get("select coalesce(sum(size),0) n from files where user_id=?", user).n;
+    need(used + claimed <= quota, 413, "You have used all of your upload space");
+    busy.set(user, (busy.get(user) ?? 0) + 1);
+    const id = (0, import_node_crypto4.randomBytes)(18).toString("base64url"), part = path(id + ".part");
+    let size = 0, head = Buffer.alloc(0);
+    try {
+      await (0, import_promises2.pipeline)(req, async function* (source) {
+        for await (const c of source) {
+          size += c.length;
+          need(size <= max, 413, "That file is too large");
+          if (head.length < 16) head = Buffer.concat([head, c.subarray(0, 16)]);
+          yield c;
+        }
+      }, (0, import_node_fs.createWriteStream)(part, { mode: 384 }));
+      need(size === claimed, 400, "The upload was interrupted");
+      await (0, import_promises.rename)(part, path(id));
+      return { id, size, type: sniff(head) };
+    } catch (e) {
+      await (0, import_promises.unlink)(part).catch(() => {
+      });
+      throw e.code === "ERR_STREAM_PREMATURE_CLOSE" || e.code === "ECONNRESET" ? Object.assign(e, { quiet: true }) : e;
+    } finally {
+      const n = busy.get(user) - 1;
+      n ? busy.set(user, n) : busy.delete(user);
+    }
+  }
+  const save = (f, user, kind, name, channel, w, h) => db.run("insert into files(id,user_id,kind,channel_id,name,type,size,width,height,created) values(?,?,?,?,?,?,?,?,?,?)", f.id, user, kind, channel, name, f.type, f.size, w, h, Date.now());
+  const side = (v) => {
+    const n = Number(v);
+    return Number.isInteger(n) && n > 0 && n <= 2e4 ? n : null;
+  };
+  const clean = (v) => {
+    let n = "file";
+    try {
+      n = decodeURIComponent(v ?? "file");
+    } catch {
+    }
+    return n.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069/\\]/g, "").trim().slice(-120) || "file";
+  };
+  const reply2 = (res, status, body) => res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }).end(JSON.stringify(body));
+  async function picture(req, user) {
+    const f = await receive(req, user, 1024 * 1024);
+    if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(f.type)) {
+      erase([f]);
+      need(false, 400, "Choose a PNG, JPEG, WebP or GIF picture");
+    }
+    return f;
+  }
+  ctx.raw.push(async (req, res, url, info) => {
+    const p = url.pathname;
+    let m;
+    if (req.method === "POST" && (m = /^\/api\/channels\/(\d{1,16})\/files$/.exec(p))) {
+      need(info.user, 401, "Sign in to continue");
+      limits.take("upload:" + info.user, 30, 60);
+      const channel = +m[1];
+      perms.needChannel(info.user, channel, P.VIEW | P.SEND | P.ATTACH);
+      const f = await receive(req, info.user, maxFile), name = clean(req.headers["x-file-name"]), w = side(req.headers["x-width"]), h = side(req.headers["x-height"]);
+      save(f, info.user, "attachment", name, channel, w, h);
+      reply2(res, 201, { file: { id: f.id, name, type: f.type, size: f.size, width: w, height: h } });
+      return true;
+    }
+    if (req.method === "PUT" && p === "/api/me/avatar") {
+      need(info.user, 401, "Sign in to continue");
+      limits.take("avatar:" + info.user, 10, 600);
+      const f = await picture(req, info.user), old = db.all("select id from files where user_id=? and kind='avatar'", info.user);
+      db.tx(() => {
+        db.run("delete from files where user_id=? and kind='avatar'", info.user);
+        save(f, info.user, "avatar", "avatar", null, null, null);
+        db.run("update users set avatar=? where id=?", f.id, info.user);
+      });
+      erase(old);
+      const now = ctx.getUser(info.user);
+      ctx.gateway.toUsers([info.user, ...ctx.gateway.peersOf(info.user)], "user", now);
+      reply2(res, 200, { user: now });
+      return true;
+    }
+    if (req.method === "PUT" && (m = /^\/api\/servers\/(\d{1,16})\/icon$/.exec(p))) {
+      need(info.user, 401, "Sign in to continue");
+      const sid = +m[1];
+      perms.needServer(info.user, sid, P.MANAGE_SERVER);
+      limits.take("avatar:" + info.user, 10, 600);
+      const f = await picture(req, info.user), old = db.get("select icon id from servers where id=?", sid);
+      db.tx(() => {
+        if (old?.id) db.run("delete from files where id=?", old.id);
+        save(f, info.user, "icon", "icon", null, null, null);
+        db.run("update servers set icon=? where id=?", f.id, sid);
+      });
+      if (old?.id) erase([old]);
+      ctx.joined(sid);
+      reply2(res, 200, {});
+      return true;
+    }
+    if (["GET", "HEAD"].includes(req.method) && (m = /^\/api\/files\/([\w-]{24})$/.exec(p))) {
+      need(info.user, 401, "Sign in to continue");
+      const f = db.get("select * from files where id=?", m[1]);
+      need(f && (f.kind !== "attachment" || (f.message_id ? perms.channel(info.user, f.channel_id) & P.VIEW : f.user_id === info.user)), 404, "File not found");
+      let size;
+      try {
+        size = (0, import_node_fs.statSync)(path(f.id)).size;
+      } catch {
+        need(false, 404, "File not found");
+      }
+      const inline = f.type !== "application/octet-stream" && !url.searchParams.has("download");
+      const h = { "Content-Type": f.type, "Cache-Control": "private, max-age=31536000, immutable", "Accept-Ranges": "bytes", "Content-Security-Policy": "default-src 'none'; sandbox", "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(f.name).replace(/['()*]/g, (c) => "%" + c.charCodeAt(0).toString(16))}` };
+      const r = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+      let from = 0, to = size - 1, status = 200;
+      if (r && (r[1] || r[2])) {
+        if (r[1]) {
+          from = +r[1];
+          if (r[2]) to = Math.min(to, +r[2]);
+        } else from = Math.max(0, size - r[2]);
+        if (from > to || from >= size) {
+          res.writeHead(416, { "Content-Range": "bytes */" + size }).end();
+          return true;
+        }
+        status = 206;
+        h["Content-Range"] = `bytes ${from}-${to}/${size}`;
+      }
+      res.writeHead(status, { ...h, "Content-Length": to - from + 1 });
+      if (req.method === "HEAD") res.end();
+      else await (0, import_promises2.pipeline)((0, import_node_fs.createReadStream)(path(f.id), { start: from, end: to }), res).catch(() => {
+      });
+      return true;
+    }
+  });
+  ctx.beforePost.push((user, channel, body, bits) => {
+    if (body.files === void 0) return;
+    need(Array.isArray(body.files) && body.files.length <= 10 && body.files.every((f) => typeof f === "string"), 400, "Attach at most 10 files");
+    body.files = [...new Set(body.files)];
+    if (!body.files.length) return;
+    need(bits & P.ATTACH, 403, "You cannot attach files here");
+    for (const f of body.files) need(db.get("select 1 from files where id=? and user_id=? and channel_id=? and message_id is null and kind='attachment'", f, user, channel), 400, "An attachment is no longer available. Add it again.");
+  });
+  ctx.onPost.push((_, __, id, body) => {
+    (body.files ?? []).forEach((f, i) => db.run("update files set message_id=?,position=? where id=?", id, i, f));
+  });
+  ctx.decorate.push((list) => {
+    const by = new Map(list.map((m) => [m.id, m]));
+    for (const f of db.all("select id,message_id,name,type,size,width,height from files where message_id in(select value from json_each(?)) order by position", JSON.stringify([...by.keys()]))) {
+      const { message_id, ...rest } = f;
+      (by.get(message_id).files ??= []).push(rest);
+    }
+  });
+  const drop = (where, ...a) => {
+    const old = db.all("select id from files where " + where, ...a);
+    db.run("delete from files where " + where, ...a);
+    erase(old);
+  };
+  ctx.onMessageDelete.push((id) => drop("message_id=?", id));
+  ctx.onChannelDelete.push((id) => drop("channel_id=?", id));
+  ctx.onServerDelete.push((id) => {
+    drop("channel_id in(select id from channels where server_id=?)", id);
+    drop("id=(select icon from servers where id=?)", id);
+  });
+  const tidy = () => drop("kind='attachment' and message_id is null and created<?", Date.now() - 864e5);
+  tidy();
+  const timer = setInterval(tidy, 36e5);
+  timer.unref();
+  return { close: () => clearInterval(timer) };
+}
+
+// chat/server/search.js
+function search(ctx) {
+  const { db, perms, route, limits } = ctx;
+  function find(user, channels, query) {
+    limits.take("search:" + user, 20, 20);
+    let q = text(query.get("q") ?? "", "Search", { min: 0, max: 200 }), from, files2 = false;
+    q = q.replace(/(^|\s)from:@?([\w.]+)/gi, (_, a, n) => {
+      from = n;
+      return a;
+    }).replace(/(^|\s)has:file\b/gi, (_, a) => {
+      files2 = true;
+      return a;
+    });
+    const words = (q.match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 12).map((w) => `"${w}"*`);
+    need(words.length || from || files2, 400, "Type something to search for");
+    const before = query.has("before") ? int(Number(query.get("before")), "Before") : Number.MAX_SAFE_INTEGER, where = ["m.id<?", "m.channel_id in(select value from json_each(?))"], args = [before, JSON.stringify(channels)];
+    if (words.length) {
+      where.push("m.id in(select rowid from messages_fts where messages_fts match ?)");
+      args.push(words.join(" "));
+    }
+    if (from) {
+      where.push("m.author_id=(select id from users where username=?)");
+      args.push(from);
+    }
+    if (files2) where.push("exists(select 1 from files f where f.message_id=m.id)");
+    const rows = db.all(`select m.* from messages m where ${where.join(" and ")} order by m.id desc limit 26`, ...args), messages = ctx.hydrate(rows.slice(0, 25), user);
+    return { body: { messages, users: ctx.authors(messages), more: rows.length > 25 } };
+  }
+  route("GET", "/servers/:server/search", ({ user, p, query }) => {
+    perms.needServer(user, p.server, 0);
+    return find(user, db.all("select id from channels where server_id=?", p.server).map((c) => c.id).filter((c) => perms.channel(user, c) & P.VIEW), query);
+  });
+  route("GET", "/channels/:channel/search", ({ user, p, query }) => {
+    perms.needChannel(user, p.channel);
+    return find(user, [p.channel], query);
+  });
+}
+
+// chat/server/social.js
+var CHANNEL_BITS = P.VIEW | P.SEND | P.MANAGE_MESSAGES | P.CONNECT | P.STREAM | P.MENTION_ALL | P.ATTACH;
+function social(ctx) {
+  const { db, perms, route, limits, getUser } = ctx;
+  const relation = (a, b) => db.get("select kind from relations where user_id=? and other_id=?", a, b)?.kind;
+  const relate = (a, b, kind) => kind ? db.run("insert into relations values(?,?,?) on conflict do update set kind=excluded.kind", a, b, kind) : db.run("delete from relations where user_id=? and other_id=?", a, b);
+  const blocked = (a, b) => relation(a, b) === "block" || relation(b, a) === "block";
+  ctx.blocked = blocked;
+  ctx.extend.push((user, out) => {
+    const relations = db.all("select other_id id,kind from relations where user_id=?", user), known = new Set(out.users.map((u) => u.id));
+    for (const r of relations) if (!known.has(r.id)) {
+      out.users.push(getUser(r.id));
+      if (r.kind === "friend" && ctx.gateway.online(r.id)) out.online.push(r.id);
+    }
+    return { relations };
+  });
+  const other = (user, id) => {
+    need(id !== user && getUser(id), 404, "User not found");
+    return id;
+  };
+  const refresh = (...ids) => ctx.gateway.resync(ids);
+  route("POST", "/friends", ({ user, body }) => {
+    limits.take("friend:" + user, 20, 600);
+    const name = text(body.username, "Username", { max: 33 }).replace(/^@/, ""), id = db.get("select id from users where username=?", name)?.id;
+    need(id, 404, "Nobody here uses that username");
+    other(user, id);
+    need(relation(user, id) !== "block", 400, "Unblock them first");
+    need(relation(user, id) !== "friend", 400, "You are already friends");
+    if (relation(id, user) === "block") return { body: { state: "out" } };
+    const match = relation(user, id) === "in";
+    db.tx(() => {
+      relate(user, id, match ? "friend" : "out");
+      relate(id, user, match ? "friend" : "in");
+    });
+    refresh(user, id);
+    return { body: { state: match ? "friend" : "out" } };
+  });
+  route("PUT", "/friends/:user", ({ user, p }) => {
+    need(relation(user, p.user) === "in", 404, "That request is no longer open");
+    db.tx(() => {
+      relate(user, p.user, "friend");
+      relate(p.user, user, "friend");
+    });
+    refresh(user, p.user);
+    return { body: {} };
+  });
+  const drop = (user, id) => {
+    if (relation(user, id) !== "block") relate(user, id);
+    if (relation(id, user) !== "block") relate(id, user);
+  };
+  route("DELETE", "/friends/:user", ({ user, p }) => {
+    db.tx(() => drop(user, p.user));
+    refresh(user, p.user);
+    return { body: {} };
+  });
+  route("PUT", "/blocks/:user", ({ user, p }) => {
+    other(user, p.user);
+    db.tx(() => {
+      drop(user, p.user);
+      relate(user, p.user, "block");
+    });
+    refresh(user, p.user);
+    return { body: {} };
+  });
+  route("DELETE", "/blocks/:user", ({ user, p }) => {
+    if (relation(user, p.user) === "block") relate(user, p.user);
+    refresh(user, p.user);
+    return { body: {} };
+  });
+  const recipients = (c) => db.all("select user_id id from recipients where channel_id=?", c).map((r) => r.id);
+  const reachable = (user, id) => {
+    other(user, id);
+    need(!blocked(user, id) && (relation(user, id) === "friend" || db.get("select 1 from members a join members b on a.server_id=b.server_id where a.user_id=? and b.user_id=?", user, id)), 403, "You can only message friends and people who share a server with you");
+  };
+  route("POST", "/dms", ({ user, body }) => {
+    limits.take("dm:" + user, 20, 600);
+    need(Array.isArray(body.users), 400, "Choose who to message");
+    const ids = [...new Set(body.users.map((u) => int(u, "User")))];
+    need(ids.length > 0 && ids.length < 10, 400, "Choose between 1 and 9 people");
+    if (ids.length === 1) {
+      const old = db.get("select c.id from channels c join recipients a on a.channel_id=c.id and a.user_id=? join recipients b on b.channel_id=c.id and b.user_id=? where c.kind='dm'", user, ids[0]);
+      if (old) return { body: { id: old.id } };
+    }
+    for (const id2 of ids) reachable(user, id2);
+    const id = db.id();
+    db.tx(() => {
+      db.run("insert into channels(id,kind,name) values(?,?,?)", id, ids.length > 1 ? "group" : "dm", ids.length > 1 && body.name ? text(body.name, "Name", { max: 60 }) : "");
+      for (const u of [user, ...ids]) db.run("insert into recipients values(?,?)", id, u);
+    });
+    perms.clear();
+    refresh(user, ...ids);
+    return { status: 201, body: { id } };
+  });
+  const group = (user, id) => {
+    perms.needChannel(user, id);
+    need(db.get("select kind from channels where id=?", id).kind === "group", 400, "This is not a group");
+  };
+  route("PATCH", "/groups/:channel", ({ user, p, body }) => {
+    group(user, p.channel);
+    db.run("update channels set name=? where id=?", text(body.name ?? "", "Name", { min: 0, max: 60 }), p.channel);
+    refresh(...recipients(p.channel));
+    return { body: {} };
+  });
+  route("PUT", "/groups/:channel/:user", ({ user, p }) => {
+    group(user, p.channel);
+    reachable(user, p.user);
+    need(recipients(p.channel).length < 10, 400, "A group can have at most 10 people");
+    db.run("insert or ignore into recipients values(?,?)", p.channel, p.user);
+    perms.clear();
+    refresh(...recipients(p.channel));
+    return { body: {} };
+  });
+  route("DELETE", "/groups/:channel", ({ user, p }) => {
+    group(user, p.channel);
+    db.run("delete from recipients where channel_id=? and user_id=?", p.channel, user);
+    const left = recipients(p.channel);
+    if (!left.length) {
+      for (const f of ctx.onChannelDelete) f(p.channel);
+      db.run("delete from channels where id=?", p.channel);
+    }
+    perms.clear();
+    for (const f of ctx.onLeave) f(user);
+    refresh(user, ...left);
+    return { body: {} };
+  });
+  ctx.beforePost.push((user, channel) => {
+    if (db.get("select kind from channels where id=?", channel).kind !== "dm") return;
+    const them = recipients(channel).find((u) => u !== user);
+    need(!them || !blocked(user, them), 403, "You cannot message this person");
+  });
+  const audit = (server, user, action, detail = "") => db.run("insert into audit(server_id,user_id,action,detail,time) values(?,?,?,?,?)", server, user, action, String(detail).slice(0, 300), Date.now());
+  ctx.audit = audit;
+  const lower = (user, role) => need(role.position < perms.rank(user, role.server_id), 403, "That role is not below yours");
+  function roleFor(user, id) {
+    const r = db.get("select * from roles where id=?", id);
+    need(r && perms.server(user, r.server_id), 404, "Role not found");
+    perms.needServer(user, r.server_id, P.MANAGE_ROLES);
+    lower(user, r);
+    return r;
+  }
+  const grant = (user, server, old, next) => need(!((old ^ next) & ~perms.server(user, server)), 403, "You cannot change permissions you do not have");
+  const color = (v) => {
+    if (v === "") return v;
+    need(typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v), 400, "Color is not valid");
+    return v.toLowerCase();
+  };
+  const done = (server) => {
+    perms.clear();
+    ctx.joined(server);
+    return { body: {} };
+  };
+  route("POST", "/servers/:server/roles", ({ user, p, body }) => {
+    perms.needServer(user, p.server, P.MANAGE_ROLES);
+    need(db.get("select count(*) n from roles where server_id=?", p.server).n < 50, 400, "A server can have at most 50 roles");
+    const id = db.id(), name = text(body.name, "Role name", { max: 40 });
+    db.tx(() => {
+      db.run("update roles set position=position+1 where server_id=? and everyone=0", p.server);
+      db.run("insert into roles(id,server_id,name,color,position,perms) values(?,?,?,?,1,0)", id, p.server, name, color(body.color ?? ""));
+      audit(p.server, user, "created the role", name);
+    });
+    done(p.server);
+    return { status: 201, body: { id } };
+  });
+  route("PATCH", "/roles/:role", ({ user, p, body }) => {
+    const r = roleFor(user, p.role), bits = body.perms === void 0 ? r.perms : int(body.perms, "Permissions", { max: ALL });
+    grant(user, r.server_id, r.perms, bits);
+    need(!r.everyone || body.name === void 0 || body.name === r.name, 400, "This role cannot be renamed");
+    db.run("update roles set name=?,color=?,perms=? where id=?", body.name === void 0 ? r.name : text(body.name, "Role name", { max: 40 }), r.everyone || body.color === void 0 ? r.color : color(body.color), bits, r.id);
+    audit(r.server_id, user, "changed the role", r.name);
+    return done(r.server_id);
+  });
+  route("POST", "/roles/:role/move", ({ user, p, body }) => {
+    const r = roleFor(user, p.role);
+    need(!r.everyone, 400, "This role stays at the bottom");
+    const n = db.get(body.up === true ? "select * from roles where server_id=? and everyone=0 and position>? order by position limit 1" : "select * from roles where server_id=? and everyone=0 and position<? order by position desc limit 1", r.server_id, r.position);
+    if (!n) return { body: {} };
+    lower(user, n);
+    db.tx(() => {
+      db.run("update roles set position=? where id=?", n.position, r.id);
+      db.run("update roles set position=? where id=?", r.position, n.id);
+    });
+    return done(r.server_id);
+  });
+  route("DELETE", "/roles/:role", ({ user, p }) => {
+    const r = roleFor(user, p.role);
+    need(!r.everyone, 400, "This role cannot be deleted");
+    db.run("delete from roles where id=?", r.id);
+    audit(r.server_id, user, "deleted the role", r.name);
+    return done(r.server_id);
+  });
+  const assign = (on) => ({ user, p }) => {
+    const r = roleFor(user, p.role);
+    need(!r.everyone, 400, "Everyone already has this role");
+    need(r.server_id === p.server && perms.server(p.user, p.server), 404, "Member not found");
+    if (on) grant(user, p.server, 0, r.perms);
+    if (on) db.run("insert or ignore into member_roles values(?,?,?)", r.id, p.server, p.user);
+    else db.run("delete from member_roles where role_id=? and user_id=?", r.id, p.user);
+    audit(p.server, user, on ? "gave a role" : "removed a role", `${r.name} \xB7 ${getUser(p.user).display}`);
+    return done(p.server);
+  };
+  route("PUT", "/servers/:server/members/:user/roles/:role", assign(true));
+  route("DELETE", "/servers/:server/members/:user/roles/:role", assign(false));
+  route("GET", "/channels/:channel/overrides", ({ user, p }) => {
+    const c = ctx.serverChannel(user, p.channel, P.MANAGE_CHANNELS);
+    return { body: { overrides: db.all("select role_id role,allow,deny from channel_overrides where channel_id=?", c.id) } };
+  });
+  route("PUT", "/channels/:channel/overrides/:role", ({ user, p, body }) => {
+    const c = ctx.serverChannel(user, p.channel, P.MANAGE_CHANNELS), r = roleFor(user, p.role);
+    need(r.server_id === c.server_id, 404, "Role not found");
+    const allow = int(body.allow, "Permissions", { max: ALL }), deny = int(body.deny, "Permissions", { max: ALL }), old = db.get("select allow,deny from channel_overrides where channel_id=? and role_id=?", c.id, r.id) ?? { allow: 0, deny: 0 };
+    need(!((allow | deny) & ~CHANNEL_BITS) && !(allow & deny), 400, "Permissions are not valid");
+    grant(user, c.server_id, old.allow, allow);
+    grant(user, c.server_id, old.deny, deny);
+    if (allow | deny) db.run("insert into channel_overrides values(?,?,?,?) on conflict do update set allow=excluded.allow,deny=excluded.deny", c.id, r.id, allow, deny);
+    else db.run("delete from channel_overrides where channel_id=? and role_id=?", c.id, r.id);
+    audit(c.server_id, user, "changed permissions in", c.name);
+    return done(c.server_id);
+  });
+  const target = (user, server, id, bit) => {
+    perms.needServer(user, server, bit);
+    need(id !== user, 400, "You cannot do that to yourself");
+    need(perms.rank(id, server) < perms.rank(user, server), 403, "That person is not below you");
+  };
+  route("DELETE", "/servers/:server/members/:user", ({ user, p }) => {
+    target(user, p.server, p.user, P.KICK);
+    need(perms.server(p.user, p.server), 404, "Member not found");
+    audit(p.server, user, "removed", getUser(p.user).display);
+    ctx.remove(p.user, p.server);
+    return { body: {} };
+  });
+  route("PUT", "/servers/:server/bans/:user", ({ user, p, body }) => {
+    target(user, p.server, p.user, P.BAN);
+    need(perms.server(p.user, p.server), 404, "Member not found");
+    const reason = text(body.reason ?? "", "Reason", { min: 0, max: 200 });
+    db.tx(() => {
+      db.run("insert or replace into bans values(?,?,?)", p.server, p.user, reason);
+      audit(p.server, user, "banned", getUser(p.user).display + (reason ? " \xB7 " + reason : ""));
+    });
+    ctx.remove(p.user, p.server);
+    return { body: {} };
+  });
+  route("DELETE", "/servers/:server/bans/:user", ({ user, p }) => {
+    perms.needServer(user, p.server, P.BAN);
+    if (db.run("delete from bans where server_id=? and user_id=?", p.server, p.user).changes) audit(p.server, user, "unbanned", getUser(p.user).display);
+    return { body: {} };
+  });
+  route("GET", "/servers/:server/bans", ({ user, p }) => {
+    perms.needServer(user, p.server, P.BAN);
+    return { body: { bans: db.all(`select ${publicUser},reason from bans join users on id=user_id where server_id=?`, p.server) } };
+  });
+  route("GET", "/servers/:server/audit", ({ user, p }) => {
+    perms.needServer(user, p.server, P.MANAGE_SERVER);
+    return { body: { entries: db.all("select u.display who,action,detail,time from audit join users u on u.id=user_id where server_id=? order by audit.id desc limit 100", p.server) } };
+  });
+}
+
+// chat/server/app.js
+var types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+var COOKIE = "openstream_session";
+function createApp({ database = ":memory:", origin, open: openSignup = false, trustProxy = false, publicDir, voice: voiceOptions, filesDir, maxFile, quota, log = console.error } = {}) {
+  const db = open(database), perms = permissions(db), auth2 = auth(db), limits = limiter();
+  const allowed = origin ? new URL(origin) : void 0;
+  const ctx = build({ db, perms, auth: auth2, limits, config: { open: openSignup } });
+  const calls = voice(ctx, voiceOptions);
+  ctx.gateway = gateway({ db, perms, snapshot: ctx.snapshot, onMessage: calls.onMessage, onOffline: calls.onOffline, beforeSync: calls.sweep });
+  social(ctx);
+  ctx.raw = [];
+  const temporary = filesDir ? void 0 : (0, import_node_fs2.mkdtempSync)((0, import_node_path2.join)((0, import_node_os.tmpdir)(), "openstream-chat-"));
+  const uploads = files(ctx, { dir: filesDir ?? temporary, maxFile, quota });
+  search(ctx);
+  const files2 = /* @__PURE__ */ new Map();
+  if (publicDir && (0, import_node_fs2.existsSync)(publicDir)) {
+    for (const f of (0, import_node_fs2.readdirSync)(publicDir)) if (types[(0, import_node_path2.extname)(f)]) files2.set("/" + f, [types[(0, import_node_path2.extname)(f)], (0, import_node_fs2.readFileSync)((0, import_node_path2.join)(publicDir, f))]);
+  }
+  const goodHost = (req) => {
+    const host = req.headers.host ?? "";
+    return allowed ? host === allowed.host : /^(localhost|127[.]0[.]0[.]1|\[::1\])(:\d+)?$/.test(host);
+  };
+  const secure = allowed?.protocol === "https:";
+  const goodOrigin = (req) => req.headers.origin === (secure ? "https://" : "http://") + req.headers.host;
+  const cookie = (req) => (req.headers.cookie ?? "").split(/;\s*/).find((c) => c.startsWith(COOKIE + "="))?.slice(COOKIE.length + 1);
+  const address = (req) => trustProxy && req.headers["x-forwarded-for"]?.split(",").at(-1).trim() || req.socket.remoteAddress;
+  const headers = {
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "X-Frame-Options": "DENY",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Permissions-Policy": "camera=(self),microphone=(self),display-capture=(self),geolocation=()",
+    "Content-Security-Policy": "default-src 'self';img-src 'self' blob: data:;media-src 'self' blob:;style-src 'self' 'unsafe-inline';connect-src 'self' ws: wss:;object-src 'none';base-uri 'none';frame-ancestors 'none';form-action 'self'",
+    ...secure ? { "Strict-Transport-Security": "max-age=31536000" } : {}
+  };
+  async function json(req) {
+    need((req.headers["content-type"] ?? "").startsWith("application/json"), 415, "Send JSON");
+    const parts = [];
+    let size = 0;
+    for await (const c of req) {
+      size += c.length;
+      need(size <= 65536, 413, "That is too large");
+      parts.push(c);
+    }
+    try {
+      const v = JSON.parse(Buffer.concat(parts));
+      need(v && typeof v === "object" && !Array.isArray(v), 400, "Bad request");
+      return v;
+    } catch (e) {
+      throw e instanceof Fail ? e : new Fail(400, "Bad request");
+    }
+  }
+  async function api(req, res, url) {
+    const session = auth2.session(cookie(req)), change = !["GET", "HEAD"].includes(req.method);
+    if (change) need(goodOrigin(req), 403, "Request came from another site");
+    const info = { user: session?.user, session: session?.hash, ip: address(req), agent: req.headers["user-agent"], query: url.searchParams };
+    for (const h of ctx.raw) if (await h(req, res, url, info)) return;
+    const out = await ctx.handle(req.method, url.pathname, { ...info, body: change && (req.headers["content-length"] > 0 || req.headers["transfer-encoding"]) ? await json(req) : {} });
+    const extra = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" };
+    if (out.token !== void 0) extra["Set-Cookie"] = `${COOKIE}=${out.token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${out.token ? 2592e3 : 0}${secure ? "; Secure" : ""}`;
+    res.writeHead(out.status ?? 200, extra).end(JSON.stringify(out.body ?? out));
+  }
+  const server = import_node_http.default.createServer(async (req, res) => {
+    for (const [k, v] of Object.entries(headers)) res.setHeader(k, v);
+    try {
+      need(goodHost(req), 421, "Unknown host");
+      const url = new URL(req.url, "http://localhost");
+      if (url.pathname.startsWith("/api/")) return await api(req, res, url);
+      need(["GET", "HEAD"].includes(req.method), 405, "Method not allowed");
+      const page = url.pathname === "/" || /^[/]invite[/][\w-]+$/.test(url.pathname);
+      const file = files2.get(page ? "/index.html" : url.pathname);
+      need(file, 404, "Not found");
+      res.writeHead(200, { "Content-Type": file[0], "Cache-Control": "no-cache" }).end(req.method === "HEAD" ? void 0 : file[1]);
+    } catch (e) {
+      if (!(e instanceof Fail) && !e.quiet) log(e);
+      if (res.headersSent) return res.destroy();
+      res.writeHead(e instanceof Fail ? e.status : 500, { "Content-Type": "application/json; charset=utf-8", ...req.complete ? {} : { Connection: "close" } }).end(JSON.stringify({ error: e instanceof Fail ? e.message : "Something went wrong" }));
+    }
+  });
+  server.requestTimeout = 12e4;
+  server.on("upgrade", (req, socket, head) => {
+    socket.on("error", () => socket.destroy());
+    const session = req.url === "/gateway" && goodHost(req) && goodOrigin(req) ? auth2.session(cookie(req)) : void 0;
+    if (!session) return socket.end("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n");
+    ctx.gateway.accept(req, socket, head, session);
+  });
+  return {
+    server,
+    ctx,
+    db,
+    listen: (port = 0, host = "127.0.0.1") => new Promise((ok, no) => {
+      server.once("error", no);
+      server.listen(port, host, () => ok(server.address().port));
+    }),
+    close: () => new Promise((ok) => {
+      ctx.gateway.close();
+      limits.stop();
+      uploads.close();
+      server.close(() => {
+        db.close();
+        if (temporary) (0, import_node_fs2.rmSync)(temporary, { recursive: true, force: true });
+        ok();
+      });
+      server.closeAllConnections();
+    })
+  };
+}
+
+// chat/server/stun.js
+var import_node_dgram = require("node:dgram");
+var COOKIE2 = 554869826;
+function reply(msg, address, port) {
+  if (msg.length < 20 || msg.length > 548 || msg.readUInt16BE(0) !== 1 || msg.readUInt32BE(4) !== COOKIE2 || msg.readUInt16BE(2) !== msg.length - 20) return;
+  const v6 = address.includes(":") && !address.startsWith("::ffff:"), ip = v6 ? bytes6(address) : Buffer.from(address.replace("::ffff:", "").split(".").map(Number));
+  const out = Buffer.alloc(28 + ip.length);
+  out.writeUInt16BE(257, 0);
+  out.writeUInt16BE(8 + ip.length, 2);
+  msg.copy(out, 4, 4, 20);
+  out.writeUInt16BE(32, 20);
+  out.writeUInt16BE(4 + ip.length, 22);
+  out[25] = v6 ? 2 : 1;
+  out.writeUInt16BE(port ^ COOKIE2 >>> 16, 26);
+  for (let i = 0; i < ip.length; i++) out[28 + i] = ip[i] ^ msg[4 + i];
+  return out;
+}
+function bytes6(address) {
+  const [a, b = ""] = address.split("%")[0].split("::"), left = a ? a.split(":") : [], right = b ? b.split(":") : [];
+  const parts = address.includes("::") ? [...left, ...Array(8 - left.length - right.length).fill("0"), ...right] : left;
+  return Buffer.concat(parts.map((p) => {
+    const x = Buffer.alloc(2);
+    x.writeUInt16BE(parseInt(p, 16));
+    return x;
+  }));
+}
+function stunServer(port, host) {
+  const s = (0, import_node_dgram.createSocket)(host?.includes(":") ? "udp6" : "udp4");
+  s.on("message", (m, from) => {
+    const r = reply(m, from.address, from.port);
+    if (r) s.send(r, from.port, from.address, () => {
+    });
+  });
+  return new Promise((ok, no) => {
+    s.once("error", no);
+    s.bind(port, host, () => {
+      s.off("error", no);
+      s.on("error", () => {
+      });
+      ok(s);
+    });
+  });
+}
+
+// chat/server/main.js
+var { PORT = 4790, HOST = "127.0.0.1", ORIGIN, DATA = "chat-data", OPEN_REGISTRATION, TRUST_PROXY, ICE_SERVERS, TURN_URLS, TURN_SECRET, STUN_PORT = ORIGIN ? "3478" : "0", VOICE_LIMIT = "10", MAX_UPLOAD_MB = "25", USER_QUOTA_MB = "2048" } = process.env;
+async function main() {
+  if (!ORIGIN && !["127.0.0.1", "localhost", "::1"].includes(HOST)) {
+    console.error("Set ORIGIN to the public address (for example https://chat.example.com) before listening on " + HOST);
+    process.exit(1);
+  }
+  const ice = ICE_SERVERS ? JSON.parse(ICE_SERVERS) : [];
+  let stun;
+  if (+STUN_PORT && ORIGIN) try {
+    stun = await stunServer(+STUN_PORT, process.env.STUN_HOST || "0.0.0.0");
+    ice.push({ urls: `stun:${new URL(ORIGIN).hostname}:${STUN_PORT}` });
+  } catch (e) {
+    console.error(`Address lookup is off: UDP port ${STUN_PORT} is unavailable (${e.code})`);
+  }
+  if (!!TURN_URLS !== !!TURN_SECRET) {
+    console.error("Set both TURN_URLS and TURN_SECRET");
+    process.exit(1);
+  }
+  (0, import_node_fs3.mkdirSync)(DATA, { recursive: true, mode: 448 });
+  const app = createApp({ filesDir: (0, import_node_path3.join)(DATA, "files"), maxFile: +MAX_UPLOAD_MB * 1048576, quota: +USER_QUOTA_MB * 1048576, database: (0, import_node_path3.join)(DATA, "chat.db"), origin: ORIGIN, open: OPEN_REGISTRATION === "1", trustProxy: TRUST_PROXY === "1", voice: { ice, limit: +VOICE_LIMIT, turn: TURN_URLS ? { urls: TURN_URLS.split(","), secret: TURN_SECRET } : void 0 }, publicDir: process.env.PUBLIC_DIR || "chat/public" });
+  const port = await app.listen(+PORT, HOST);
+  console.log("OpenStream Chat is ready at " + (ORIGIN || "http://127.0.0.1:" + port));
+  for (const s of ["SIGINT", "SIGTERM"]) process.once(s, () => (stun?.close(), app).close().then(() => process.exit(0)));
+}
+main().catch((e) => {
+  console.error(e.code === "EADDRINUSE" ? `Port ${PORT} is already in use. OpenStream Chat may already be running.` : e);
+  process.exit(1);
+});

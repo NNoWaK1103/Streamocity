@@ -8,6 +8,8 @@ npm run chat
 ```
 It listens on `http://127.0.0.1:4790`. The first account can be created freely. Everyone after that needs an invite from a server member.
 
+Without installing dependencies, run `Start-Chat.cmd` on Windows or `Start-Chat.sh` on Linux.
+
 | Variable | Purpose |
 |---|---|
 | `PORT`, `HOST` | Listening address. Default `127.0.0.1:4790` |
@@ -22,6 +24,15 @@ It listens on `http://127.0.0.1:4790`. The first account can be created freely. 
 | `ICE_SERVERS` | Extra WebRTC servers as JSON |
 
 For access from other devices, put it behind a reverse proxy with HTTPS and set `ORIGIN`. Browsers only allow microphones and screen capture on HTTPS or localhost.
+
+## Apps
+Every app shows the web client served by your server, so they all update together.
+
+- **Windows and Linux** (`desktop/`): Electron app with a screen and window picker. On Windows it can share computer sound. `npm ci`, then `npm start` or `npm run dist`.
+- **Android** (`android/`): messages, voice, camera, files and watching streams. Calls keep running in the background. Build with `./gradlew assembleDebug`. It cannot share the phone's screen.
+- **Phones without the app**: open the server address in a browser and add it to the home screen.
+
+Apps ask for a server address or invite link, and require HTTPS except on the same computer. Builds are not signed with a release key, so Windows and Android warn before installing. Android message notifications arrive only while the app is still running, because there is no push service.
 
 ## Files
 Large PNG, JPEG and WebP pictures are resized to 2048 pixels before upload. JPEG photos are always redrawn, which removes location and camera details. Other files are sent unchanged and keep any details stored inside them. The server decides a file's type from its contents, and unknown types always download instead of opening. Attachments follow the permissions of their channel.
