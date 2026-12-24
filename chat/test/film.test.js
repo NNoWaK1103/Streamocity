@@ -38,3 +38,17 @@ test('sending gives way as soon as replies slow down',async()=>{
  say(12,20);const fast=p.rate;assert.ok(fast>5e6);p.reply(140,true,now+=250);const after=p.rate;assert.equal(after,fast/2);p.reply(300,true,now+100);assert.equal(p.rate,after,'an older question does not count twice')
  say(80,400);assert.equal(p.rate,30000);say(5,21,false);assert.equal(p.rate,30000,'an idle spell does not raise the speed');say(5,21);assert.ok(p.rate>40000)
 })
+test('starting another film ends the old transfer',{timeout:60000},async()=>{
+ const s=await start({publicDir:'chat/public'}),browser=await chromium.launch({args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream','--autoplay-policy=no-user-gesture-required']}),problems=[]
+ try{
+  const w=await s.world(),page=async user=>{const c=await browser.newContext({viewport:{width:1100,height:760}}),[name,value]=user.cookie().split('=');await c.addCookies([{name,value,url:s.base,httpOnly:true,sameSite:'Strict'}]);const p=await c.newPage();p.setDefaultTimeout(15000);p.on('pageerror',e=>problems.push(e.message));await p.addInitScript(()=>{const W=WebSocket;window.WebSocket=class extends W{constructor(...a){super(...a);window.ws=this}}});await p.goto(s.base);await p.getByRole('button',{name:'Lounge',exact:true}).click();await p.getByText('Voice connected').waitFor();return p}
+  const [a,b,c]=[await page(w.owner),await page(await s.user('ann',w.code)),await page(await s.user('bob',w.code))],pick=(p,name,size)=>p.getByLabel('Watch a file together',{exact:true}).first().setInputFiles({name,mimeType:'video/webm',buffer:film(size)})
+  await pick(a,'first.webm',40<<20);await b.getByRole('button',{name:/Get it from owner/}).click();await a.locator('.party').getByRole('button',{name:'Send',exact:true}).click();await b.locator('.getting progress').waitFor()
+  // Pausing does not change who has the film.
+  await c.getByRole('button',{name:'Play for everyone'}).click();await c.getByRole('button',{name:'Pause for everyone'}).click();await c.getByRole('button',{name:/Get it from owner/}).waitFor();await b.locator('.getting progress').waitFor()
+  // Two people starting a film at the same moment: the second one replaces the first without a stop in between.
+  await c.evaluate(()=>ws.send(JSON.stringify({type:'party:start',data:{name:'other.webm',size:1000,duration:5}})));await b.getByRole('button',{name:/Get it from bob/}).waitFor();assert.equal(await b.locator('.getting').count(),0);await a.locator('.sending').waitFor({state:'detached'})
+  await a.getByRole('button',{name:'Stop for everyone'}).click();await pick(c,'second.webm',2<<20);await b.getByText('second.webm').waitFor();assert.equal(await b.locator('.getting').count(),0);assert.equal(await a.locator('.sending').count(),0)
+  await b.getByRole('button',{name:/Get it from bob/}).click();await c.locator('.party').getByRole('button',{name:'Send',exact:true}).click();await b.locator('.party video').waitFor();assert.equal(await b.locator('.warn').count(),0);assert.deepEqual(problems,[]);assert.deepEqual(s.errors,[])
+ }finally{await browser.close();await s.stop()}
+})

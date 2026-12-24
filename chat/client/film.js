@@ -22,7 +22,7 @@ export function pace(rate=1e5){
 }
 const kind=name=>/\.webm$/i.test(name)?'video/webm':/\.mkv$/i.test(name)?'video/x-matroska':'video/mp4'
 export const film={get:null,asks:[],sends:[],mine:null,ready:null}
-const allowed=new Set(),wait=ms=>new Promise(r=>setTimeout(r,ms)),holder=()=>voice.members.get(voice.channel)?.find(m=>m.user===voice.party?.by&&m.peer!==voice.self)
+const allowed=new Set(),wait=ms=>new Promise(r=>setTimeout(r,ms)),holder=()=>voice.members.get(voice.channel)?.find(m=>m.user===voice.party?.owner&&m.peer!==voice.self)
 export const canAsk=()=>!!holder()&&!!navigator.storage?.getDirectory&&!!voice.party?.size
 async function fingerprint(f){
  const ends=await new Blob([f.slice(0,MB),f.slice(Math.max(0,f.size-MB))]).arrayBuffer(),hash=new Uint8Array(await crypto.subtle.digest('SHA-256',ends))
@@ -137,4 +137,4 @@ hooks.film=async(from,d)=>{
 // Someone who leaves takes their questions along.
 hooks.voice.push(()=>{const g=film.get;if(g?.phase==='asking'&&!member(g.peer))lost(g);film.asks=film.asks.filter(a=>member(a.peer))})
 // Everything ends with the film session or the call.
-export function endAll(){if(film.get)stopGet();for(const a of film.asks)signal(a.peer,{kind:'file',sid:a.sid,no:true});film.asks=[];for(const t of film.sends)stopSend(t,false);allowed.clear();film.mine=null}
+export function endAll(mine){if(film.get)stopGet();for(const a of film.asks)signal(a.peer,{kind:'file',sid:a.sid,no:true});film.asks=[];for(const t of film.sends)stopSend(t,false);allowed.clear();if(!mine)film.mine=null}

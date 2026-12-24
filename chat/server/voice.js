@@ -45,7 +45,7 @@ export function voice(ctx,{ice=[],turn,limit=10}={}){
   'party:start'(c,d){
    if(!c.voice||!(perms.channel(c.user,c.voice.channel)&P.STREAM))return
    if(typeof d.name!=='string'||!Number.isFinite(d.duration)||d.duration<=0||d.duration>172800||!Number.isSafeInteger(d.size)||d.size<0)return
-   const p={id:randomBytes(6).toString('base64url'),name:d.name.replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,'').slice(0,160)||'Video',size:d.size,duration:d.duration,by:c.user,position:0,playing:false,at:Date.now()}
+   const p={id:randomBytes(6).toString('base64url'),name:d.name.replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,'').slice(0,160)||'Video',size:d.size,duration:d.duration,owner:c.user,by:c.user,position:0,playing:false,at:Date.now()}
    parties.set(c.voice.channel,p);toRoom(c.voice.channel,'party',{party:p,now:Date.now()})
   },
   'party:move'(c,d){

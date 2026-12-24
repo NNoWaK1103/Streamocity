@@ -13,6 +13,7 @@ hooks.event.party=d=>{
  const old=voice.party;voice.party=d.party
  if(!d.party){clearInterval(pings);pings=null;close();endAll();return}
  if(!pings){time.reset();for(let i=0;i<5;i++)setTimeout(ping,i*200);pings=setInterval(ping,15000)}
+ if(old&&old.id!==d.party.id)endAll(d.party.owner===state.me)
  if(old&&old.id!==d.party.id&&file?.party!==d.party.id&&file&&matches(d.party,file)==='different')close()
  // A film that was sent earlier is still here for a few days.
  if(old?.id!==d.party.id&&!file)recall(d.party).then(f=>{if(f&&!file&&voice.party?.id===d.party.id)choose([f])}).catch(()=>{})
@@ -33,7 +34,7 @@ async function choose(list,begin){
  const f=list[0];if(!f)return
  try{
   const next=await read(f);close();file=next
-  film.mine=begin||next.size===voice.party?.size&&voice.party.by===state.me?f:null
+  film.mine=begin||next.size===voice.party?.size&&voice.party.owner===state.me?f:null
   if(begin)send('party:start',{name:f.name,size:f.size,duration:next.duration})
   changed()
  }catch(e){toast(e.message)}
@@ -45,14 +46,14 @@ function Pick({label,begin,icon}){
 const big=n=>n>=1e9?(n/1e9).toFixed(1)+' GB':n>=1e6?Math.round(n/1e6)+' MB':Math.max(1,Math.round(n/1000))+' kB'
 const left=s=>s<45?'less than a minute left':s<90?'about a minute left':s<5400?`about ${Math.round(s/60)} minutes left`:`about ${Math.round(s/3600)} hours left`
 function Get({p}){
- const g=film.get;if(!g)return canAsk()?<button type="button" onClick={ask}>Get it from {nameOf(p.by)} · {big(p.size)}</button>:null
- return <div class="getting" aria-live="polite">{g.phase==='asking'?<p>Waiting for {nameOf(p.by)} to agree…</p>:<><progress max={g.size} value={g.done} aria-label="Film received"/><p>{g.phase==='waiting'?'Connection lost. Trying to continue…':`${big(g.done)} of ${big(g.size)}`}{g.speed>0&&` · ${big(g.speed)} per second · ${left((g.size-g.done)/g.speed)}`}</p></>}<button type="button" class="text" onClick={stopGet}>Cancel</button></div>
+ const g=film.get;if(!g)return canAsk()?<button type="button" onClick={ask}>Get it from {nameOf(p.owner)} · {big(p.size)}</button>:null
+ return <div class="getting" aria-live="polite">{g.phase==='asking'?<p>Waiting for {nameOf(p.owner)} to agree…</p>:<><progress max={g.size} value={g.done} aria-label="Film received"/><p>{g.phase==='waiting'?'Connection lost. Trying to continue…':`${big(g.done)} of ${big(g.size)}`}{g.speed>0&&` · ${big(g.speed)} per second · ${left((g.size-g.done)/g.speed)}`}</p></>}<button type="button" class="text" onClick={stopGet}>Cancel</button></div>
 }
 const Sending=()=><>{film.asks.map(a=><p class="pad" role="alert" key={a.sid}><b>{nameOf(a.user)}</b> asks for this film ({big(film.mine?.size??0)}). It goes straight from your computer to theirs and uses your upload. <button type="button" class="primary" onClick={()=>answer(a,true)}>Send</button> <button type="button" onClick={()=>answer(a,false)}>Not now</button></p>)}
  {film.sends.map(t=><p class="pad sending" key={t.sid}>Sending to {nameOf(t.user)} · {Math.floor(t.done/t.size*100)}% <button type="button" class="text" onClick={()=>stopSend(t)}>Stop</button></p>)}</>
 function Keep(){
  const save=()=>{const a=document.createElement('a');a.href=file.url;a.download=file.name;a.click()}
- return <p class="pad dim">This copy came from {nameOf(voice.party.by)} and is removed from this device after 3 days. <button type="button" class="text" onClick={save}>Save it</button> · <button type="button" class="text" onClick={()=>{close();forget();changed()}}>Remove it now</button></p>
+ return <p class="pad dim">This copy came from {nameOf(voice.party.owner)} and is removed from this device after 3 days. <button type="button" class="text" onClick={save}>Save it</button> · <button type="button" class="text" onClick={()=>{close();forget();changed()}}>Remove it now</button></p>
 }
 export function PartyButton(){useStore();return voice.party?<IconButton icon="film" aria-pressed label="Stop watching together" onClick={()=>send('party:stop',{})}/>:<Pick icon begin label="Watch a file together"/>}
 export function Party(){
@@ -81,7 +82,7 @@ export function Party(){
  if(!p)return null
  const move=(position,playing)=>send('party:move',{id:p.id,position,playing}),match=file&&matches(p,file)
  return <section class="party" ref={box} aria-label="Watch together">
-  {file?<video ref={video} src={file.url} playsinline preload="auto" onClick={()=>move(at,!p.playing)}/>:<div class="pick"><b>{p.name}</b><p>{nameOf(p.by)} is playing this from their own copy. Choose your copy to watch in sync at full quality.</p><Pick label="Choose my copy"/><Get p={p}/></div>}
+  {file?<video ref={video} src={file.url} playsinline preload="auto" onClick={()=>move(at,!p.playing)}/>:<div class="pick"><b>{p.name}</b><p>{nameOf(p.owner)} is playing this from their own copy. Choose your copy to watch in sync at full quality.</p><Pick label="Choose my copy"/><Get p={p}/></div>}
   <Sending/>
   {match==='different'&&<p class="warn pad">Your file has a different length ({stamp(file.duration)} instead of {stamp(p.duration)}), so scenes may not line up. <Pick label="Choose another"/></p>}
   {file?.blob.sent&&<Keep/>}
