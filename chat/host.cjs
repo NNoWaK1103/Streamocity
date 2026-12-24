@@ -3902,6 +3902,10 @@ create trigger messages_fts_add after insert on messages begin insert into messa
 create trigger messages_fts_remove after delete on messages begin insert into messages_fts(messages_fts,rowid,content) values('delete',old.id,old.content);end;
 create trigger messages_fts_edit after update of content on messages begin insert into messages_fts(messages_fts,rowid,content) values('delete',old.id,old.content);insert into messages_fts(rowid,content) values(new.id,new.content);end;
 insert into messages_fts(messages_fts) values('rebuild');
+`, `
+alter table channels add column thread_of integer;create unique index channels_thread on channels(thread_of) where thread_of is not null;create index channels_parent on channels(parent_id);
+alter table users add column status text not null default 'online';alter table users add column note text not null default '';
+create table emojis(id integer primary key,server_id integer not null references servers on delete cascade,name text not null,file_id text not null,unique(server_id,name));
 `];
 function open(path) {
   const db = new import_node_sqlite.DatabaseSync(path);
@@ -4000,13 +4004,14 @@ function permissions(db) {
     return bits & P.ADMIN ? ALL : bits;
   });
   const inChannel = (user, channel) => memo(`c${user}:${channel}`, () => {
-    const c = db.get("select id,server_id,kind from channels where id=?", channel);
+    const c = db.get("select id,server_id,kind,parent_id,thread_of from channels where id=?", channel);
     if (!c) return 0;
     if (!c.server_id) {
       if (!db.get("select 1 from recipients where channel_id=? and user_id=?", channel, user)) return 0;
       const blocked = c.kind === "dm" && db.get("select 1 from recipients r join relations x on x.kind='block' and ((x.user_id=?1 and x.other_id=r.user_id) or (x.user_id=r.user_id and x.other_id=?1)) where r.channel_id=?2 and r.user_id<>?1", user, channel);
       return blocked ? P.VIEW : DIRECT;
     }
+    if (c.thread_of) return c.parent_id ? inChannel(user, c.parent_id) : 0;
     const base = inServer(user, c.server_id);
     if (!base || base === ALL) return base;
     const mine = new Map(roleIds(user, c.server_id).map((r) => [r.id, r]));
@@ -4133,7 +4138,7 @@ var import_websocket_server = __toESM(require_websocket_server(), 1);
 function gateway({ db, perms, snapshot, onMessage, onOffline, beforeSync }) {
   const wss = new import_websocket_server.default({ noServer: true, maxPayload: 128 * 1024, perMessageDeflate: { threshold: 2048, serverNoContextTakeover: true, clientNoContextTakeover: true, concurrencyLimit: 4 } }), users = /* @__PURE__ */ new Map();
   let closed = false;
-  const online = (user) => users.has(user);
+  const online = (user) => users.has(user), unseen = /* @__PURE__ */ new Set(), visible = (user) => users.has(user) && !unseen.has(user);
   function push(c, raw2) {
     if (c.readyState !== 1) return;
     if (c.bufferedAmount > 4 * 1024 * 1024) return c.terminate();
@@ -4167,6 +4172,8 @@ function gateway({ db, perms, snapshot, onMessage, onOffline, beforeSync }) {
   const api = {
     wss,
     online,
+    visible,
+    hidden: (user, on) => on ? unseen.add(user) : unseen.delete(user),
     connections: (user) => [...users.get(user) ?? []],
     toUsers,
     audience,
@@ -4194,7 +4201,10 @@ function gateway({ db, perms, snapshot, onMessage, onOffline, beforeSync }) {
         c.alive = true;
         c.budget = 60;
         const first = !online(c.user);
-        if (first) users.set(c.user, /* @__PURE__ */ new Set());
+        if (first) {
+          users.set(c.user, /* @__PURE__ */ new Set());
+          if (db.get("select status from users where id=?", c.user).status === "invisible") unseen.add(c.user);
+        }
         users.get(c.user).add(c);
         c.on("pong", () => c.alive = true);
         c.on("error", () => c.terminate());
@@ -4213,11 +4223,11 @@ function gateway({ db, perms, snapshot, onMessage, onOffline, beforeSync }) {
           onOffline?.(c);
           if (set && !set.size) {
             users.delete(c.user);
-            toUsers(peersOf(c.user), "presence", { user: c.user, online: false });
+            if (!unseen.delete(c.user)) toUsers(peersOf(c.user), "presence", { user: c.user, online: false });
           }
         });
         push(c, raw("ready", snapshot(c.user)));
-        if (first) toUsers(peersOf(c.user).filter((u) => u !== c.user), "presence", { user: c.user, online: true });
+        if (first && visible(c.user)) toUsers(peersOf(c.user).filter((u) => u !== c.user), "presence", { user: c.user, online: true });
       });
     },
     close() {
@@ -4247,7 +4257,7 @@ function gateway({ db, perms, snapshot, onMessage, onOffline, beforeSync }) {
 
 // chat/server/api.js
 var import_node_crypto2 = require("node:crypto");
-var publicUser = "id,username,display,bio,color,avatar";
+var publicUser = "id,username,display,bio,color,avatar,note,case when status='invisible' then 'online' else status end status";
 function build({ db, perms, auth: auth2, limits, config }) {
   const routes = [];
   const route = (method, path, fn, open2 = false) => routes.push({ method, open: open2, fn, match: new RegExp("^/api" + path.replace(/:(\w+)/g, (_, n) => `(?<${n}>[^/]+)`) + "$") });
@@ -4261,7 +4271,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
       roles: perms.memo("roles" + s.id, () => db.all("select id,name,color,position,perms,everyone from roles where server_id=? order by position desc,id", s.id)),
       members: perms.memo("members" + s.id, () => db.all("select m.user_id id,m.joined,(select json_group_array(role_id) from member_roles r where r.server_id=m.server_id and r.user_id=m.user_id) roles from members m where server_id=?", s.id).map((m) => ({ ...m, roles: JSON.parse(m.roles) })))
     }));
-    const rows = db.all("select id,server_id server,kind,name,topic,parent_id parent,position,last_message last from channels where server_id in(select server_id from members where user_id=?1) or id in(select channel_id from recipients where user_id=?1) order by position,id", user);
+    const rows = db.all("select id,server_id server,kind,name,topic,parent_id parent,position,last_message last,thread_of thread from channels where server_id in(select server_id from members where user_id=?1) or id in(select channel_id from recipients where user_id=?1) order by position,id", user);
     const reads = new Map(db.all("select channel_id,message_id from reads where user_id=?", user).map((r) => [r.channel_id, r.message_id]));
     const pings = new Map(db.all("select m.channel_id,count(*) n from mentions m left join reads r on r.user_id=m.user_id and r.channel_id=m.channel_id where m.user_id=? and m.message_id>coalesce(r.message_id,0) group by m.channel_id", user).map((r) => [r.channel_id, r.n]));
     const channels = rows.map((c) => ({
@@ -4272,7 +4282,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
       ...c.server ? {} : { recipients: db.all("select user_id from recipients where channel_id=?", c.id).map((r) => r.user_id) }
     })).filter((c) => c.perms & P.VIEW);
     const people = /* @__PURE__ */ new Set([user, ...servers.flatMap((s) => s.members.map((m) => m.id)), ...channels.flatMap((c) => c.recipients ?? [])]);
-    const out = { me: user, servers, channels, users: db.all(`select ${publicUser} from users where id in(select value from json_each(?))`, JSON.stringify([...people])), online: [...people].filter(ctx.gateway.online) };
+    const out = { me: user, servers, channels, users: db.all(`select ${publicUser} from users where id in(select value from json_each(?))`, JSON.stringify([...people])), online: [...people].filter((id) => ctx.gateway.visible(id) || id === user), status: db.get("select status from users where id=?", user).status };
     for (const extend of ctx.extend) Object.assign(out, extend(user, out));
     return out;
   }
@@ -4401,6 +4411,16 @@ function build({ db, perms, auth: auth2, limits, config }) {
   route("PATCH", "/me", ({ user, body }) => {
     const old = getUser(user);
     db.run("update users set display=?,bio=?,color=? where id=?", body.display === void 0 ? old.display : text(body.display, "Display name", { max: 32 }), body.bio === void 0 ? old.bio : text(body.bio, "Bio", { min: 0, max: 300 }), body.color === void 0 ? old.color : int(body.color, "Color", { max: 7 }), user);
+    if (body.note !== void 0) db.run("update users set note=? where id=?", text(body.note, "Status text", { min: 0, max: 80 }), user);
+    if (body.status !== void 0) {
+      need(["online", "idle", "dnd", "invisible"].includes(body.status), 400, "Status is not valid");
+      const before = ctx.gateway.visible(user);
+      db.run("update users set status=? where id=?", body.status, user);
+      ctx.gateway.hidden(user, body.status === "invisible");
+      const after = ctx.gateway.visible(user);
+      if (before !== after) ctx.gateway.toUsers(ctx.gateway.peersOf(user).filter((u) => u !== user), "presence", { user, online: after });
+      ctx.gateway.toUsers([user], "status", { status: body.status });
+    }
     const now = getUser(user);
     ctx.gateway.toUsers([user, ...ctx.gateway.peersOf(user)], "user", now);
     return { body: { user: now } };
@@ -4479,7 +4499,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
   route("POST", "/servers/:server/channels", ({ user, p, body }) => {
     perms.needServer(user, p.server, P.MANAGE_CHANNELS);
     need(["text", "voice", "category"].includes(body.kind), 400, "Pick a channel type");
-    need(db.get("select count(*) n from channels where server_id=?", p.server).n < 200, 400, "This server has reached the 200 channel limit");
+    need(db.get("select count(*) n from channels where server_id=? and thread_of is null", p.server).n < 200, 400, "This server has reached the 200 channel limit");
     const id = db.id(), name = channelName(body.name, body.kind), parent = parentIn(body.parent, p.server, body.kind);
     db.run("insert into channels(id,server_id,kind,name,parent_id,position) values(?,?,?,?,?,(select coalesce(max(position),-1)+1 from channels where server_id=? and parent_id is ?))", id, p.server, body.kind, name, parent, p.server, parent);
     if (body.private === true) {
@@ -4500,6 +4520,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
   };
   route("PATCH", "/channels/:channel", ({ user, p, body }) => {
     const c = serverChannel(user, p.channel, P.MANAGE_CHANNELS);
+    need(!c.thread_of || body.parent === void 0 && body.position === void 0, 400, "A thread stays with its channel");
     db.run(
       "update channels set name=?,topic=?,parent_id=?,position=? where id=?",
       body.name === void 0 ? c.name : channelName(body.name, c.kind),
@@ -4513,8 +4534,11 @@ function build({ db, perms, auth: auth2, limits, config }) {
   });
   route("DELETE", "/channels/:channel", ({ user, p }) => {
     const c = serverChannel(user, p.channel, P.MANAGE_CHANNELS);
-    for (const f of ctx.onChannelDelete) f(c.id);
-    db.run("delete from channels where id=?", c.id);
+    const threads2 = db.all("select id from channels where parent_id=? and thread_of is not null", c.id).map((t) => t.id);
+    for (const id of [...threads2, c.id]) for (const f of ctx.onChannelDelete) f(id);
+    db.tx(() => {
+      for (const id of [...threads2, c.id]) db.run("delete from channels where id=?", id);
+    });
     perms.clear();
     joined(c.server_id);
     return { body: {} };
@@ -4867,6 +4891,33 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
       reply2(res, 200, {});
       return true;
     }
+    if (req.method === "POST" && (m = /^\/api\/servers\/(\d{1,16})\/emojis$/.exec(p))) {
+      need(info.user, 401, "Sign in to continue");
+      const sid = +m[1], name = String(req.headers["x-name"] ?? "").toLowerCase();
+      perms.needServer(info.user, sid, P.MANAGE_SERVER);
+      limits.take("emoji:" + info.user, 30, 600);
+      need(/^[a-z0-9_]{2,32}$/.test(name), 400, "Names use 2 to 32 letters, numbers or underscores");
+      const free = () => {
+        need(db.get("select count(*) n from emojis where server_id=?", sid).n < 100, 400, "A server can have at most 100 emoji");
+        need(!db.get("select 1 from emojis where server_id=? and name=?", sid, name), 409, "That name is taken");
+      };
+      free();
+      const f = await picture(req, info.user);
+      try {
+        db.tx(() => {
+          free();
+          save(f, info.user, "emoji", name, null, null, null);
+          db.run("insert into emojis values(?,?,?,?)", db.id(), sid, name, f.id);
+        });
+      } catch (e) {
+        erase([f]);
+        throw e;
+      }
+      perms.clear();
+      ctx.joined(sid);
+      reply2(res, 201, {});
+      return true;
+    }
     if (["GET", "HEAD"].includes(req.method) && (m = /^\/api\/files\/([\w-]{24})$/.exec(p))) {
       need(info.user, 401, "Sign in to continue");
       const f = db.get("select * from files where id=?", m[1]);
@@ -4900,6 +4951,10 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
       return true;
     }
   });
+  ctx.extend.push((_, out) => {
+    for (const s of out.servers) s.emojis = perms.memo("emojis" + s.id, () => db.all("select name,file_id file from emojis where server_id=? order by name", s.id));
+    return {};
+  });
   ctx.beforePost.push((user, channel, body, bits) => {
     if (body.files === void 0) return;
     need(Array.isArray(body.files) && body.files.length <= 10 && body.files.every((f) => typeof f === "string"), 400, "Attach at most 10 files");
@@ -4918,6 +4973,16 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
       (by.get(message_id).files ??= []).push(rest);
     }
   });
+  ctx.route("DELETE", "/servers/:server/emojis/:emoji", ({ user, p }) => {
+    perms.needServer(user, p.server, P.MANAGE_SERVER);
+    const e = db.get("select * from emojis where server_id=? and name=?", p.server, p.emoji);
+    need(e, 404, "Emoji not found");
+    db.run("delete from emojis where id=?", e.id);
+    drop("id=?", e.file_id);
+    perms.clear();
+    ctx.joined(p.server);
+    return { body: {} };
+  });
   const drop = (where, ...a) => {
     const old = db.all("select id from files where " + where, ...a);
     db.run("delete from files where " + where, ...a);
@@ -4928,6 +4993,7 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
   ctx.onServerDelete.push((id) => {
     drop("channel_id in(select id from channels where server_id=?)", id);
     drop("id=(select icon from servers where id=?)", id);
+    drop("id in(select file_id from emojis where server_id=?)", id);
   });
   const tidy = () => drop("kind='attachment' and message_id is null and created<?", Date.now() - 864e5);
   tidy();
@@ -4974,6 +5040,45 @@ function search(ctx) {
   });
 }
 
+// chat/server/threads.js
+function threads(ctx) {
+  const { db, perms, route, limits } = ctx;
+  const summary = (id) => {
+    const t = db.get("select id,name,last_message last,(select count(*) from messages where channel_id=channels.id) count from channels where thread_of=?", id);
+    return t ?? void 0;
+  };
+  ctx.decorate.push((list) => {
+    const by = new Map(list.map((m) => [m.id, m]));
+    for (const t of db.all("select thread_of,id,name,last_message last,(select count(*) from messages where channel_id=channels.id) count from channels where thread_of in(select value from json_each(?))", JSON.stringify([...by.keys()]))) {
+      const { thread_of, ...rest } = t;
+      by.get(thread_of).thread = rest;
+    }
+  });
+  route("POST", "/messages/:message/thread", ({ user, p, body }) => {
+    const m = ctx.visibleMessage(user, p.message, P.VIEW | P.SEND), c = db.get("select * from channels where id=?", m.channel_id);
+    need(c.server_id && !c.thread_of, 400, "Threads start from a message in a server channel");
+    const old = summary(m.id);
+    if (old) return { body: { id: old.id } };
+    limits.take("thread:" + user, 10, 600);
+    need(db.get("select count(*) n from channels where server_id=? and thread_of is not null", c.server_id).n < 500, 400, "This server has reached the 500 thread limit. Delete some old threads first.");
+    const id = db.id(), name = text(body.name, "Thread name", { max: 60 });
+    db.run("insert into channels(id,server_id,kind,name,parent_id,thread_of) values(?,?,'text',?,?,?)", id, c.server_id, name, c.id, m.id);
+    perms.clear();
+    ctx.joined(c.server_id);
+    update(id);
+    return { status: 201, body: { id } };
+  });
+  function update(id) {
+    const t = db.get("select parent_id,thread_of from channels where id=?", id);
+    if (t?.thread_of && t.parent_id) ctx.gateway.toChannel(t.parent_id, "thread", { id: t.thread_of, channel: t.parent_id, thread: summary(t.thread_of) });
+  }
+  ctx.onPost.push((_, channel) => {
+    if (db.get("select thread_of from channels where id=?", channel).thread_of) setImmediate(() => {
+      if (!ctx.closed) update(channel);
+    });
+  });
+}
+
 // chat/server/social.js
 var CHANNEL_BITS = P.VIEW | P.SEND | P.MANAGE_MESSAGES | P.CONNECT | P.STREAM | P.MENTION_ALL | P.ATTACH;
 function social(ctx) {
@@ -4986,7 +5091,7 @@ function social(ctx) {
     const relations = db.all("select other_id id,kind from relations where user_id=?", user), known = new Set(out.users.map((u) => u.id));
     for (const r of relations) if (!known.has(r.id)) {
       out.users.push(getUser(r.id));
-      if (r.kind === "friend" && ctx.gateway.online(r.id)) out.online.push(r.id);
+      if (r.kind === "friend" && ctx.gateway.visible(r.id)) out.online.push(r.id);
     }
     return { relations };
   });
@@ -5180,6 +5285,7 @@ function social(ctx) {
   });
   route("PUT", "/channels/:channel/overrides/:role", ({ user, p, body }) => {
     const c = ctx.serverChannel(user, p.channel, P.MANAGE_CHANNELS), r = roleFor(user, p.role);
+    need(!c.thread_of, 400, "A thread uses the permissions of its channel");
     need(r.server_id === c.server_id, 404, "Role not found");
     const allow = int(body.allow, "Permissions", { max: ALL }), deny = int(body.deny, "Permissions", { max: ALL }), old = db.get("select allow,deny from channel_overrides where channel_id=? and role_id=?", c.id, r.id) ?? { allow: 0, deny: 0 };
     need(!((allow | deny) & ~CHANNEL_BITS) && !(allow & deny), 400, "Permissions are not valid");
@@ -5242,7 +5348,7 @@ function social(ctx) {
       db.run("delete from relations where user_id=?1 or other_id=?1", user);
       db.run("delete from invites where creator_id=?", user);
       for (const f of old) if (!db.get("select 1 from servers where icon=?", f.id)) db.run("delete from files where id=?", f.id);
-      db.run("update users set username=?,display='Deleted user',bio='',avatar=null,password='deleted' where id=?", "deleted_" + user.toString(36), user);
+      db.run("update users set username=?,display='Deleted user',bio='',note='',status='online',avatar=null,password='deleted' where id=?", "deleted_" + user.toString(36), user);
     });
     ctx.eraseFiles(old.filter((f) => !db.get("select 1 from files where id=?", f.id)));
     ctx.gateway.drop(user);
@@ -5269,6 +5375,7 @@ function createApp({ database = ":memory:", origin, open: openSignup = false, tr
   const temporary = filesDir ? void 0 : (0, import_node_fs2.mkdtempSync)((0, import_node_path2.join)((0, import_node_os.tmpdir)(), "openstream-chat-"));
   const uploads = files(ctx, { dir: filesDir ?? temporary, maxFile, quota });
   search(ctx);
+  threads(ctx);
   const files2 = /* @__PURE__ */ new Map();
   if (publicDir && (0, import_node_fs2.existsSync)(publicDir)) {
     for (const f of (0, import_node_fs2.readdirSync)(publicDir)) if (types[(0, import_node_path2.extname)(f)]) {
@@ -5357,6 +5464,7 @@ function createApp({ database = ":memory:", origin, open: openSignup = false, tr
       server.listen(port, host, () => ok(server.address().port));
     }),
     close: () => new Promise((ok) => {
+      ctx.closed = true;
       ctx.gateway.close();
       limits.stop();
       uploads.close();

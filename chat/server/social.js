@@ -11,7 +11,7 @@ export function social(ctx){
  ctx.blocked=blocked
  ctx.extend.push((user,out)=>{
   const relations=db.all('select other_id id,kind from relations where user_id=?',user),known=new Set(out.users.map(u=>u.id))
-  for(const r of relations)if(!known.has(r.id)){out.users.push(getUser(r.id));if(r.kind==='friend'&&ctx.gateway.online(r.id))out.online.push(r.id)}
+  for(const r of relations)if(!known.has(r.id)){out.users.push(getUser(r.id));if(r.kind==='friend'&&ctx.gateway.visible(r.id))out.online.push(r.id)}
   return {relations}
  })
  const other=(user,id)=>{need(id!==user&&getUser(id),404,'User not found');return id}
@@ -134,6 +134,7 @@ export function social(ctx){
  route('GET','/channels/:channel/overrides',({user,p})=>{const c=ctx.serverChannel(user,p.channel,P.MANAGE_CHANNELS);return {body:{overrides:db.all('select role_id role,allow,deny from channel_overrides where channel_id=?',c.id)}}})
  route('PUT','/channels/:channel/overrides/:role',({user,p,body})=>{
   const c=ctx.serverChannel(user,p.channel,P.MANAGE_CHANNELS),r=roleFor(user,p.role)
+  need(!c.thread_of,400,'A thread uses the permissions of its channel')
   need(r.server_id===c.server_id,404,'Role not found')
   const allow=int(body.allow,'Permissions',{max:ALL}),deny=int(body.deny,'Permissions',{max:ALL}),old=db.get('select allow,deny from channel_overrides where channel_id=? and role_id=?',c.id,r.id)??{allow:0,deny:0}
   need(!((allow|deny)&~CHANNEL_BITS)&&!(allow&deny),400,'Permissions are not valid')
@@ -185,7 +186,7 @@ export function social(ctx){
    for(const t of ['sessions','members','recipients','reads','mentions','reactions'])db.run(`delete from ${t} where user_id=?`,user)
    db.run('delete from relations where user_id=?1 or other_id=?1',user);db.run('delete from invites where creator_id=?',user)
    for(const f of old)if(!db.get('select 1 from servers where icon=?',f.id))db.run('delete from files where id=?',f.id)
-   db.run("update users set username=?,display='Deleted user',bio='',avatar=null,password='deleted' where id=?",'deleted_'+user.toString(36),user)
+   db.run("update users set username=?,display='Deleted user',bio='',note='',status='online',avatar=null,password='deleted' where id=?",'deleted_'+user.toString(36),user)
   })
   ctx.eraseFiles(old.filter(f=>!db.get('select 1 from files where id=?',f.id)))
   ctx.gateway.drop(user);refresh(...near);return {token:'',body:{}}

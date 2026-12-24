@@ -11,5 +11,8 @@ export function channelTitle(c){
  const others=c.recipients.filter(u=>u!==state.me)
  return others.map(u=>state.users.get(u)?.display??'Unknown user').join(', ')||'Just you'
 }
-export const unread=c=>c.kind!=='category'&&c.last>c.read
-export const serverChannels=id=>[...state.channels.values()].filter(c=>c.server===id)
+// A thread counts as unread only for people who have opened it.
+export const unread=c=>c.kind!=='category'&&c.last>c.read&&!(c.thread&&!c.read)
+export const serverChannels=id=>[...state.channels.values()].filter(c=>c.server===id&&!c.thread)
+export const threadsOf=id=>[...state.channels.values()].filter(c=>c.thread&&c.parent===id).sort((a,b)=>Math.max(b.last,b.id)-Math.max(a.last,a.id))
+export const emojisHere=()=>server(state.server)?.emojis??[]

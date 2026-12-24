@@ -2,7 +2,7 @@ import {randomBytes} from 'node:crypto'
 import {need,text,int,Fail} from './errors.js'
 import {P,ALL,DEFAULT} from './perms.js'
 import {username,passwordRule,hashPassword} from './auth.js'
-export const publicUser='id,username,display,bio,color,avatar'
+export const publicUser="id,username,display,bio,color,avatar,note,case when status='invisible' then 'online' else status end status"
 export function build({db,perms,auth,limits,config}){
  const routes=[]
  const route=(method,path,fn,open=false)=>routes.push({method,open,fn,match:new RegExp('^/api'+path.replace(/:(\w+)/g,(_,n)=>`(?<${n}>[^/]+)`)+'$')})
@@ -17,13 +17,13 @@ export function build({db,perms,auth,limits,config}){
    roles:perms.memo('roles'+s.id,()=>db.all('select id,name,color,position,perms,everyone from roles where server_id=? order by position desc,id',s.id)),
    members:perms.memo('members'+s.id,()=>db.all('select m.user_id id,m.joined,(select json_group_array(role_id) from member_roles r where r.server_id=m.server_id and r.user_id=m.user_id) roles from members m where server_id=?',s.id).map(m=>({...m,roles:JSON.parse(m.roles)})))
   }))
-  const rows=db.all('select id,server_id server,kind,name,topic,parent_id parent,position,last_message last from channels where server_id in(select server_id from members where user_id=?1) or id in(select channel_id from recipients where user_id=?1) order by position,id',user)
+  const rows=db.all('select id,server_id server,kind,name,topic,parent_id parent,position,last_message last,thread_of thread from channels where server_id in(select server_id from members where user_id=?1) or id in(select channel_id from recipients where user_id=?1) order by position,id',user)
   const reads=new Map(db.all('select channel_id,message_id from reads where user_id=?',user).map(r=>[r.channel_id,r.message_id]))
   const pings=new Map(db.all('select m.channel_id,count(*) n from mentions m left join reads r on r.user_id=m.user_id and r.channel_id=m.channel_id where m.user_id=? and m.message_id>coalesce(r.message_id,0) group by m.channel_id',user).map(r=>[r.channel_id,r.n]))
   const channels=rows.map(c=>({...c,perms:perms.channel(user,c.id),read:reads.get(c.id)??0,mentions:pings.get(c.id)??0,
    ...(c.server?{}:{recipients:db.all('select user_id from recipients where channel_id=?',c.id).map(r=>r.user_id)})})).filter(c=>c.perms&P.VIEW)
   const people=new Set([user,...servers.flatMap(s=>s.members.map(m=>m.id)),...channels.flatMap(c=>c.recipients??[])])
-  const out={me:user,servers,channels,users:db.all(`select ${publicUser} from users where id in(select value from json_each(?))`,JSON.stringify([...people])),online:[...people].filter(ctx.gateway.online)}
+  const out={me:user,servers,channels,users:db.all(`select ${publicUser} from users where id in(select value from json_each(?))`,JSON.stringify([...people])),online:[...people].filter(id=>ctx.gateway.visible(id)||id===user),status:db.get('select status from users where id=?',user).status}
   for(const extend of ctx.extend)Object.assign(out,extend(user,out))
   return out
  }
@@ -137,6 +137,13 @@ export function build({db,perms,auth,limits,config}){
  route('PATCH','/me',({user,body})=>{
   const old=getUser(user)
   db.run('update users set display=?,bio=?,color=? where id=?',body.display===undefined?old.display:text(body.display,'Display name',{max:32}),body.bio===undefined?old.bio:text(body.bio,'Bio',{min:0,max:300}),body.color===undefined?old.color:int(body.color,'Color',{max:7}),user)
+  if(body.note!==undefined)db.run('update users set note=? where id=?',text(body.note,'Status text',{min:0,max:80}),user)
+  if(body.status!==undefined){
+   need(['online','idle','dnd','invisible'].includes(body.status),400,'Status is not valid')
+   const before=ctx.gateway.visible(user);db.run('update users set status=? where id=?',body.status,user);ctx.gateway.hidden(user,body.status==='invisible')
+   const after=ctx.gateway.visible(user);if(before!==after)ctx.gateway.toUsers(ctx.gateway.peersOf(user).filter(u=>u!==user),'presence',{user,online:after})
+   ctx.gateway.toUsers([user],'status',{status:body.status})
+  }
   const now=getUser(user)
   ctx.gateway.toUsers([user,...ctx.gateway.peersOf(user)],'user',now)
   return {body:{user:now}}
@@ -204,7 +211,7 @@ export function build({db,perms,auth,limits,config}){
  route('POST','/servers/:server/channels',({user,p,body})=>{
   perms.needServer(user,p.server,P.MANAGE_CHANNELS)
   need(['text','voice','category'].includes(body.kind),400,'Pick a channel type')
-  need(db.get('select count(*) n from channels where server_id=?',p.server).n<200,400,'This server has reached the 200 channel limit')
+  need(db.get('select count(*) n from channels where server_id=? and thread_of is null',p.server).n<200,400,'This server has reached the 200 channel limit')
   const id=db.id(),name=channelName(body.name,body.kind),parent=parentIn(body.parent,p.server,body.kind)
   db.run('insert into channels(id,server_id,kind,name,parent_id,position) values(?,?,?,?,?,(select coalesce(max(position),-1)+1 from channels where server_id=? and parent_id is ?))',id,p.server,body.kind,name,parent,p.server,parent)
   if(body.private===true){
@@ -224,14 +231,17 @@ export function build({db,perms,auth,limits,config}){
  }
  route('PATCH','/channels/:channel',({user,p,body})=>{
   const c=serverChannel(user,p.channel,P.MANAGE_CHANNELS)
+  need(!c.thread_of||body.parent===undefined&&body.position===undefined,400,'A thread stays with its channel')
   db.run('update channels set name=?,topic=?,parent_id=?,position=? where id=?',body.name===undefined?c.name:channelName(body.name,c.kind),body.topic===undefined?c.topic:text(body.topic,'Topic',{min:0,max:300}),
    body.parent===undefined?c.parent_id:parentIn(body.parent,c.server_id,c.kind),body.position===undefined?c.position:int(body.position,'Position',{max:10000}),c.id)
   joined(c.server_id);return {body:{}}
  })
  route('DELETE','/channels/:channel',({user,p})=>{
   const c=serverChannel(user,p.channel,P.MANAGE_CHANNELS)
-  for(const f of ctx.onChannelDelete)f(c.id)
-  db.run('delete from channels where id=?',c.id)
+  // Threads go with their channel, so they can never outlive its permissions.
+  const threads=db.all('select id from channels where parent_id=? and thread_of is not null',c.id).map(t=>t.id)
+  for(const id of [...threads,c.id])for(const f of ctx.onChannelDelete)f(id)
+  db.tx(()=>{for(const id of [...threads,c.id])db.run('delete from channels where id=?',id)})
   perms.clear();joined(c.server_id);return {body:{}}
  })
  ctx.onChannelDelete=[]

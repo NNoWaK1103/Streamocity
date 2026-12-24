@@ -20,11 +20,12 @@ function show(title,body,channel){
 }
 hooks.message.push((m,c,mentioned)=>{
  if(m.author===state.me||state.relations?.get(m.author)==='block'||quiet(c.id))return
+ if(state.status==='dnd')return
  const s=settings();if(!(mentioned||!c.server||s.all)||document.hasFocus()&&state.channel===c.id)return
  if(s.sound)chime()
  show(c.server?`${nameOf(m.author)} in #${c.name}`:nameOf(m.author),(m.content||'Sent a file').replace(/\|\|[^]*?\|\|/g,'[spoiler]').slice(0,180),c.id)
 })
-hooks.ring=[(c,user)=>{if(quiet(c.id)||state.relations?.get(user)==='block')return;if(settings().sound)chime([523,659,784,659,784]);show(nameOf(user),'Incoming call',c.id)}]
+hooks.ring=[(c,user)=>{if(state.status==='dnd'||quiet(c.id)||state.relations?.get(user)==='block')return;if(settings().sound)chime([523,659,784,659,784]);show(nameOf(user),'Incoming call',c.id)}]
 slots.header.push(({c})=>{useStore();const q=quiet(c.id);return <IconButton icon="bell" off={q} aria-pressed={q} label={q?'Turn notifications on':'Mute notifications'} onClick={()=>toggle(c.id)}/>})
 function Tab(){
  const [s,setS]=useState(settings()),save=p=>{const n={...s,...p};setS(n);pref.set('notify',n)}

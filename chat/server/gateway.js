@@ -3,7 +3,7 @@ import {P} from './perms.js'
 export function gateway({db,perms,snapshot,onMessage,onOffline,beforeSync}){
  const wss=new WebSocketServer({noServer:true,maxPayload:128*1024,perMessageDeflate:{threshold:2048,serverNoContextTakeover:true,clientNoContextTakeover:true,concurrencyLimit:4}}),users=new Map()
  let closed=false
- const online=user=>users.has(user)
+ const online=user=>users.has(user),unseen=new Set(),visible=user=>users.has(user)&&!unseen.has(user)
  function push(c,raw){
   if(c.readyState!==1)return
   // A stalled client reconnects and resyncs instead of growing server memory.
@@ -27,7 +27,7 @@ export function gateway({db,perms,snapshot,onMessage,onOffline,beforeSync}){
   if(stale.size)setImmediate(refresh);else syncing=false
  }
  const api={
-  wss,online,connections:user=>[...users.get(user)??[]],toUsers,audience,membersOf,peersOf,
+  wss,online,visible,hidden:(user,on)=>on?unseen.add(user):unseen.delete(user),connections:user=>[...users.get(user)??[]],toUsers,audience,membersOf,peersOf,
   toChannel:(channel,type,data)=>toUsers(audience(channel),type,data),
   toServer:(server,type,data)=>toUsers(membersOf(server),type,data),
   // Structure changed: each person gets a fresh view limited to what they may see.
@@ -38,7 +38,7 @@ export function gateway({db,perms,snapshot,onMessage,onOffline,beforeSync}){
    wss.handleUpgrade(req,socket,head,c=>{
     c.user=session.user;c.session=session.hash;c.alive=true;c.budget=60
     const first=!online(c.user)
-    if(first)users.set(c.user,new Set())
+    if(first){users.set(c.user,new Set());if(db.get('select status from users where id=?',c.user).status==='invisible')unseen.add(c.user)}
     users.get(c.user).add(c)
     c.on('pong',()=>c.alive=true)
     c.on('error',()=>c.terminate())
@@ -50,10 +50,10 @@ export function gateway({db,perms,snapshot,onMessage,onOffline,beforeSync}){
      if(closed)return // The database may already be shut.
      const set=users.get(c.user);set?.delete(c)
      onOffline?.(c)
-     if(set&&!set.size){users.delete(c.user);toUsers(peersOf(c.user),'presence',{user:c.user,online:false})}
+     if(set&&!set.size){users.delete(c.user);if(!unseen.delete(c.user))toUsers(peersOf(c.user),'presence',{user:c.user,online:false})}
     })
     push(c,raw('ready',snapshot(c.user)))
-    if(first)toUsers(peersOf(c.user).filter(u=>u!==c.user),'presence',{user:c.user,online:true})
+    if(first&&visible(c.user))toUsers(peersOf(c.user).filter(u=>u!==c.user),'presence',{user:c.user,online:true})
    })
   },
   close(){closed=true;clearInterval(beat);clearInterval(topUp);for(const c of wss.clients)c.terminate();wss.close()}

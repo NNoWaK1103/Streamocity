@@ -15,7 +15,7 @@ export function permissions(db){
   return bits&P.ADMIN?ALL:bits
  })
  const inChannel=(user,channel)=>memo(`c${user}:${channel}`,()=>{
-  const c=db.get('select id,server_id,kind from channels where id=?',channel)
+  const c=db.get('select id,server_id,kind,parent_id,thread_of from channels where id=?',channel)
   if(!c)return 0
   if(!c.server_id){
    if(!db.get('select 1 from recipients where channel_id=? and user_id=?',channel,user))return 0
@@ -23,6 +23,8 @@ export function permissions(db){
    const blocked=c.kind==='dm'&&db.get("select 1 from recipients r join relations x on x.kind='block' and ((x.user_id=?1 and x.other_id=r.user_id) or (x.user_id=r.user_id and x.other_id=?1)) where r.channel_id=?2 and r.user_id<>?1",user,channel)
    return blocked?P.VIEW:DIRECT
   }
+  // A thread has exactly the access of its channel, and none without one.
+  if(c.thread_of)return c.parent_id?inChannel(user,c.parent_id):0
   const base=inServer(user,c.server_id)
   if(!base||base===ALL)return base
   const mine=new Map(roleIds(user,c.server_id).map(r=>[r.id,r]))

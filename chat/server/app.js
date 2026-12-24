@@ -13,6 +13,7 @@ import {build} from './api.js'
 import {voice} from './voice.js'
 import {files as attachments} from './files.js'
 import {search} from './search.js'
+import {threads} from './threads.js'
 import {social} from './social.js'
 import {Fail,need} from './errors.js'
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.webmanifest':'application/manifest+json'}
@@ -28,6 +29,7 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
  const temporary=filesDir?undefined:mkdtempSync(join(tmpdir(),'openstream-chat-'))
  const uploads=attachments(ctx,{dir:filesDir??temporary,maxFile,quota})
  search(ctx)
+ threads(ctx)
  const files=new Map()
  if(publicDir&&existsSync(publicDir))for(const f of readdirSync(publicDir))if(types[extname(f)]){
   const body=readFileSync(join(publicDir,f)),type=types[extname(f)]
@@ -91,5 +93,5 @@ export function createApp({database=':memory:',origin,open:openSignup=false,trus
  })
  return {server,ctx,db,
   listen:(port=0,host='127.0.0.1')=>new Promise((ok,no)=>{server.once('error',no);server.listen(port,host,()=>ok(server.address().port))}),
-  close:()=>new Promise(ok=>{ctx.gateway.close();limits.stop();uploads.close();server.close(()=>{db.close();if(temporary)rmSync(temporary,{recursive:true,force:true});ok()});server.closeAllConnections()})}
+  close:()=>new Promise(ok=>{ctx.closed=true;ctx.gateway.close();limits.stop();uploads.close();server.close(()=>{db.close();if(temporary)rmSync(temporary,{recursive:true,force:true});ok()});server.closeAllConnections()})}
 }

@@ -11,6 +11,7 @@ import './social.jsx'
 import './files.jsx'
 import './search.jsx'
 import './notify.jsx'
+import {StatusMenu} from './extras.jsx'
 import {Ringing} from './voice.jsx'
 import {P,can,channelTitle,roleColor,server,serverChannels,unread} from './model.js'
 const modal=(View,props)=>set({modal:()=><View {...props}/>})
@@ -19,7 +20,7 @@ function Rail(){
  const s=useStore(),dms=[...s.channels.values()].filter(c=>!c.server),pings=dms.filter(unread).length
  return <nav class="rail" aria-label="Servers">
   <button type="button" class={'home'+(!s.server?' on':'')} title="Direct messages" aria-label="Direct messages" aria-current={!s.server||undefined} onClick={()=>openServer(0)}><Icon name="chat"/>{!!pings&&<i class="badge">{pings}</i>}</button><hr/>
-  {s.servers.map(x=>{const list=serverChannels(x.id),n=list.reduce((a,c)=>a+c.mentions,0);return <button type="button" key={x.id} class={(s.server===x.id?'on':'')+(list.some(unread)?' unread':'')} title={x.name} aria-label={x.name} aria-current={s.server===x.id||undefined} onClick={()=>openServer(x.id)}>{x.icon?<img src={'/api/files/'+x.icon} alt=""/>:initials(x.name)}{!!n&&<i class="badge">{n}</i>}</button>})}
+  {s.servers.map(x=>{const list=serverChannels(x.id),n=list.reduce((a,c)=>a+c.mentions,0)+[...s.channels.values()].reduce((a,c)=>a+(c.thread&&c.server===x.id?c.mentions:0),0);return <button type="button" key={x.id} class={(s.server===x.id?'on':'')+(list.some(unread)?' unread':'')} title={x.name} aria-label={x.name} aria-current={s.server===x.id||undefined} onClick={()=>openServer(x.id)}>{x.icon?<img src={'/api/files/'+x.icon} alt=""/>:initials(x.name)}{!!n&&<i class="badge">{n}</i>}</button>})}
   <button type="button" class="add" title="Add a server" aria-label="Add a server" onClick={()=>modal(AddServer)}><Icon name="plus"/></button>
  </nav>
 }
@@ -40,18 +41,18 @@ function Channels(){
    {can(x,P.MANAGE_CHANNELS)&&<button type="button" class="text pad" onClick={()=>modal(AddChannel,{sid:x.id,kind:'category'})}>Add category</button>}
   </div><Me/></aside>
 }
-function Me(){const s=useStore(),u=s.users.get(s.me);return <footer class="me">{slots.panel.map((X,i)=><X key={i}/>)}<div><Avatar id={s.me} status/><span><b>{u.display}</b><small>@{u.username}</small></span><IconButton icon="gear" label="Settings" onClick={()=>modal(UserSettings)}/></div></footer>}
+function Me(){const s=useStore(),u=s.users.get(s.me);return <footer class="me">{slots.panel.map((X,i)=><X key={i}/>)}<div><Avatar id={s.me} status/><span><b>{u.display}</b><small>{u.note||'@'+u.username}</small></span><IconButton icon="smile" label="Set status" onClick={()=>modal(StatusMenu)}/><IconButton icon="gear" label="Settings" onClick={()=>modal(UserSettings)}/></div></footer>}
 function Members({c}){
  const s=useStore(),x=server(c.server),ids=x?x.members.map(m=>m.id):c.recipients
  const sorted=ids.toSorted((a,b)=>nameOf(a).localeCompare(nameOf(b))),on=sorted.filter(i=>s.online.has(i)),off=sorted.filter(i=>!s.online.has(i))
- const Row=({id})=><li><button type="button" class={s.online.has(id)?'':'away'} onClick={()=>slots.profile&&slots.profile(id,x?.id)}><Avatar id={id} status/><span style={{color:roleColor(x?.id,id)}}>{nameOf(id)}</span>{x?.owner===id&&<small>Owner</small>}</button></li>
+ const Row=({id})=><li><button type="button" class={s.online.has(id)?'':'away'} onClick={()=>slots.profile&&slots.profile(id,x?.id)}><Avatar id={id} status/><span style={{color:roleColor(x?.id,id)}}>{nameOf(id)}{s.users.get(id)?.note&&<small class="note">{s.users.get(id).note}</small>}</span>{x?.owner===id&&<small>Owner</small>}</button></li>
  return <aside class="members" aria-label="Members">{!!on.length&&<><h3>Online · {on.length}</h3><ul>{on.map(id=><Row key={id} id={id}/>)}</ul></>}{!!off.length&&<><h3>Offline · {off.length}</h3><ul>{off.map(id=><Row key={id} id={id}/>)}</ul></>}</aside>
 }
 function Main(){
  const s=useStore(),c=s.channels.get(s.channel),[members,setMembers]=useState(pref.get('members',true)),narrow=()=>matchMedia('(max-width:1000px)').matches
  const menu=<IconButton icon="menu" label="Channels" class="narrow" onClick={()=>set({drawer:'left'})}/>
  if(!c)return <main class="chat"><header class="top">{menu}</header>{!s.server&&slots.home?<slots.home/>:<div class="empty"><h1>{s.servers.length?'Pick a channel':'Start your first server'}</h1><p class="dim">{s.servers.length?'Choose one from the list to start talking.':'Create a place for your friends, or join one with an invite.'}</p>{!s.servers.length&&<button type="button" class="primary" onClick={()=>modal(AddServer)}>Add a server</button>}</div>}</main>
- return <main class="chat"><header class="top">{menu}<Icon name={c.server?c.kind==='voice'?'voice':'hash':'chat'}/><h1>{channelTitle(c)}</h1>{c.topic&&<p title={c.topic}>{c.topic}</p>}<span class="tools">{slots.header.map((X,i)=><X key={i} c={c}/>)}<IconButton icon="pin" label="Pinned messages" onClick={()=>modal(Pins,{channel:c})}/><IconButton icon="users" label="Members" aria-pressed={members} onClick={()=>{if(narrow())set({drawer:'right'});else{setMembers(!members);pref.set('members',!members)}}}/></span></header>
+ return <main class="chat"><header class="top">{menu}{c.thread?<IconButton icon="reply" label={`Back to #${s.channels.get(c.parent)?.name}`} onClick={()=>open(c.parent)}/>:<Icon name={c.server?c.kind==='voice'?'voice':'hash':'chat'}/>}<h1>{channelTitle(c)}</h1>{c.topic&&<p title={c.topic}>{c.topic}</p>}<span class="tools">{slots.header.map((X,i)=><X key={i} c={c}/>)}<IconButton icon="pin" label="Pinned messages" onClick={()=>modal(Pins,{channel:c})}/><IconButton icon="users" label="Members" aria-pressed={members} onClick={()=>{if(narrow())set({drawer:'right'});else{setMembers(!members);pref.set('members',!members)}}}/></span></header>
   {slots.stage&&<slots.stage c={c}/>}
   <div class="columns"><div class="talk"><Messages channel={c}/><Composer channel={c}/><Typing channel={c}/></div>{(members||s.drawer==='right')&&<Members c={c}/>}</div></main>
 }

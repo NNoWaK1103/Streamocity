@@ -46,7 +46,7 @@ export async function signOut(){await attempt('POST','/logout',{});signedOut();t
 
 function snapshot(d,fresh){
  const started=state.phase==='app'
- state.me=d.me;state.servers=d.servers;state.online=new Set(d.online)
+ state.me=d.me;state.status=d.status;state.servers=d.servers;state.online=new Set(d.online)
  for(const u of d.users)state.users.set(u.id,u)
  state.channels=new Map(d.channels.map(c=>[c.id,c]))
  for(const f of hooks.sync)f(d)
@@ -90,6 +90,8 @@ const events={
   map.set(user,setTimeout(()=>{map.delete(user);changed()},7000))
  },
  presence({user,online}){online?state.online.add(user):state.online.delete(user);state.online=new Set(state.online)},
+ status(d){state.status=d.status},
+ thread(d){update(d,m=>({...m,thread:d.thread}))},
  user(u){state.users.set(u.id,u)},
  read({channel,message}){const c=state.channels.get(channel);if(c){c.read=Math.max(c.read,message);if(c.read>=c.last)c.mentions=0}}
 }
@@ -99,7 +101,7 @@ function receive(type,data){(events[type]??hooks.event[type])?.(data);changed()}
 // --- Navigation and history
 export function openServer(id){
  state.server=id;state.reply=null;state.editing=0
- const mine=[...state.channels.values()].filter(c=>id?c.server===id&&c.kind==='text':!c.server)
+ const mine=[...state.channels.values()].filter(c=>id?c.server===id&&c.kind==='text'&&!c.thread:!c.server)
  const last=pref.get('last',{})[id],pick=mine.find(c=>c.id===last)??(id?mine[0]:undefined)
  if(pick)open(pick.id);else{state.channel=0;changed()}
 }
