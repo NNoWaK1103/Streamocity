@@ -44,6 +44,7 @@ async function main(){
  const app=createApp({filesDir:join(DATA,'files'),maxFile:+MAX_UPLOAD_MB*1048576,quota:+USER_QUOTA_MB*1048576,database:join(DATA,'chat.db'),origin:ORIGIN,open:OPEN_REGISTRATION==='1',trustProxy:TRUST_PROXY==='1',voice:{ice,limit:+VOICE_LIMIT,turn:TURN_URLS?{urls:TURN_URLS.split(','),secret:TURN_SECRET}:undefined},push:PUSH==='1'&&ORIGIN?.startsWith('https:')?{contact:new URL(ORIGIN).origin}:undefined,publicDir:process.env.PUBLIC_DIR||'chat/public'})
  const port=await app.listen(+PORT,HOST)
  console.log('OpenStream Chat is ready at '+(ORIGIN||'http://127.0.0.1:'+port))
+ if(app.setupCode())console.log('Nobody has an account yet. Setup code for the first one: '+app.setupCode())
  if(BACKUP_DIR)daily(BACKUP_DIR)
  for(const s of ['SIGINT','SIGTERM'])process.once(s,()=>(stun?.close(),app).close().then(()=>process.exit(0)))
 }
