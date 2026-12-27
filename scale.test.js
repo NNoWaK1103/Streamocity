@@ -18,7 +18,7 @@ try{
   const mode={value:'Auto'},split={checked:false},label={},filter={value:'Fast'}
   renderer(input,out,mode,split,label,filter)
   const results={}
-  for(const name of ['Linear','Fast','Edge','Clean','Detail']){
+  for(const name of ['Linear','Fast','Edge','Clean','Crisp','Detail']){
    filter.value=name
    if(filter.onchange)filter.onchange()
    const run={}
@@ -79,6 +79,8 @@ try{
  },source)
  console.log(JSON.stringify(results))
  if(!process.env.SHADER){
+  for(const scene of ['letters','diagonal','motion'])assert(results.Crisp[scene][0]>results.Detail[scene][0],'Crisp on '+scene)
+  assert(results.Crisp.diagonal[1]<=6)
   assert(results.Edge.letters[0]>results.Fast.letters[0])
   assert(results.Edge.motion[0]>results.Fast.motion[0])
   assert(results.Edge.diagonal[1]<=1)

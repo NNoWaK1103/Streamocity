@@ -10,6 +10,31 @@ Session events use page-relative times. The viewer’s replyReadyToFrameMs inclu
 
 Install Playwright Firefox and Chromium. Run `node pattern.test.js` for the Firefox preview and `BROWSER=firefox node cadence.test.js` for the isolated canvas comparison. Set OLD_CLIENT to an extracted 0.7 public/client.js path to repeat the original preview test. Run `DURATION=68000 node stream08.test.js` to check a longer Chromium session and JSON export. Run `node gpu.test.js` to inspect GPU negotiation and recorded fallback diagnostics. These environment variable examples use Linux shell syntax.
 
+## RTX and AV1 performance test
+
+`Start-Lab.cmd` (Windows) and `Start-Lab.sh` (Linux) run the normal server and client in a separate browser profile, with WebRTC AV1 hardware encoding requested. On Windows it is off by default. The launcher prefers Chrome, then Edge. Set `LAB_BROWSER` to a full path to choose another. Add `--plain` to repeat a run without the flags. Defaults in the app are unchanged.
+
+GPU load is read once a second from `nvidia-smi`, or from Linux GPU sensors. Readings cover the whole GPU, so close games and other video first. On integrated GPUs the power figure may include the CPU.
+
+**Viewer, RTX on or off** (Windows, NVIDIA driver newer than 530, plugged in)
+
+1. Start the lab on both PCs. On the sender choose Text, Prefer AV1 and Pair, then share a video.
+2. On the viewer keep Enhancement on **Native** and go full screen. The custom filters draw to a canvas and bypass the driver.
+3. Type `idle` before connecting, then `rtx-off` and `rtx-on` while changing RTX video enhancement in the NVIDIA app. Hold each for 60 seconds on the same scene. The first five seconds of a phase are ignored.
+   Then turn it off again and record `crisp` with Enhancement on **Crisp**. That compares NVIDIA's upscaler with the one built in.
+4. Check that the NVIDIA app reports the feature as active. A setting that is on but inactive is a failed test, not a zero-cost result.
+5. Save session stats on both PCs and keep the file from `lab-results`.
+
+**Sender, hardware AV1 on or off:** run once normally and once with `--plain`. Compare Encoder / decoder and Codec ms per frame under Compare saved stats, and encoderPercent in the GPU file. RTX 40 or newer is needed for NVIDIA AV1 encoding.
+
+**Sender, H.265 on RTX 20 or 30:** these cards have no AV1 encoder, so also run Prefer H.265 where the browser offers it. Compare it with AV1 encoded on the CPU at the same preset, using picture quality, encode time and GPU load.
+
+The encoder name appears only where the browser exposes it, normally on a sender sharing a real screen rather than the test pattern. A dash means hidden, so rely on encoderPercent.
+
+Shown size is the picture in physical pixels. It is separate from the received size, and must be larger for upscaling to have work to do. The `acceleration` table in saved stats holds browser estimates, not proof of hardware use. Judge picture quality on the same paused scene and in motion; no score is calculated.
+
+Whether Chromium applies RTX upscaling to live WebRTC video is unverified. This test exists to answer that.
+
 ## Build and test
 
 Use Node 24.
@@ -79,12 +104,14 @@ Direct peers may see each other's IP. Relay operators can access media. Before p
 2. **TURN.** Pairing fails outright where direct connections are blocked. Test TURN and LiveKit over separate networks with one, three and ten viewers.
 3. **Retest two presets in the browser.** Slides at 24 fps, and HD with grainy sources on VP8. RESULTS.md explains why.
 4. **Filters on compressed video.** Extend color.test.js to several real clips before promoting any filter.
-5. Automatic migration, microphone and voice chat.
-6. A signed Windows shell, persistent channels, accounts, friends, chat and optional Discord invites.
+   Include AMD FSR 1 and CAS as candidates. They are light and work on any GPU. The Crisp filter is measured in RESULTS.md on made-up scenes only. A trained upscaler must beat all of them, and plain scaling, to be worth shipping.
+5. **Stronger quality scores.** Add VMAF NEG or VMAF v1 to experiment.py beside SSIM. Both resist scores inflated by sharpening. Needs an FFmpeg build with libvmaf.
+6. **Step down when a viewer cannot keep up.** Only the upscaling filter steps down today. Watch decode time and dropped frames over recent samples, then ask the sender for a smaller size or another codec. Avoid switching back and forth.
+7. Automatic migration to a new host when the sender leaves.
+8. Signed builds. Voice, accounts, channels, friends and chat are in OpenStream Chat, in `chat/`.
 
 ### Research, only if the above is solid
 
-- AMD FSR 1 style edge handling as an optional mode.
 - WebGPU neural reconstruction against the current shader at matched bitrates, checking small text, flicker, frame time and laptop power.
 - Optical-flow motion smoothing on the viewer. It must wait for the next real frame, about 33 ms at 30 fps. Skip cuts, static screens and low-confidence motion around text. Never report synthetic frames as RTC FPS.
 - DLSS Super Resolution is not a fit. It expects game-engine buffers a generic viewer does not have.

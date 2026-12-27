@@ -28,6 +28,9 @@ jobs:
           name: OpenStream-Windows
           path: |
             Start.cmd
+            Start-Lab.cmd
+            lab.js
+            package.json
             public
             host.cjs
             README.md
