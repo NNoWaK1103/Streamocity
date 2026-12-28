@@ -34,7 +34,8 @@ test('two people chat in real browsers',{timeout:90000},async()=>{
   // Long history, scrolling and jumping back.
   const channel=s.app.db.get("select id from channels where kind='text'").id,ids=s.app.db.all('select id from users order by id').map(u=>u.id)
   for(let i=0;i<130;i++)s.app.ctx.post(ids[i%7<4?0:1],channel,{content:'Line '+i})
-  await b.getByText('Line 129').waitFor()
+  // The page redraws for each message. This burst takes about 2 s on an idle computer and up to 14 s on a busy one.
+  await b.getByText('Line 129').waitFor({timeout:30000})
   await b.reload();await b.getByText('Line 129').waitFor()
   assert.equal(await b.getByText('Line 20',{exact:true}).count(),0)
   for(let i=0;i<12&&!await b.getByText('Line 20',{exact:true}).count();i++){await b.getByRole('log').evaluate(e=>e.scrollTop=0);await b.waitForTimeout(150)}

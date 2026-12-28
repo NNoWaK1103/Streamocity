@@ -306,7 +306,8 @@ export function build({db,perms,auth,limits,config}){
  ctx.onMessageDelete=[]
  route('PUT','/messages/:message/pin',({user,p,body})=>{
   const m=visibleMessage(user,p.message),dm=!db.get('select server_id from channels where id=?',m.channel_id).server_id
-  need(dm||(perms.channel(user,m.channel_id)&P.MANAGE_MESSAGES),403,'You do not have permission to do that')
+  // Either person in a direct message may pin, but not across a block, which leaves only reading.
+  need(perms.channel(user,m.channel_id)&(dm?P.SEND:P.MANAGE_MESSAGES),403,'You do not have permission to do that')
   const pinned=body.pinned!==false
   if(pinned)need(db.get('select count(*) n from messages where channel_id=? and pinned=1',m.channel_id).n<50,400,'A channel can have at most 50 pins')
   db.run('update messages set pinned=? where id=?',+pinned,m.id)
