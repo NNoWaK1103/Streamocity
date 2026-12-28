@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright'
-import {start} from './helpers.js'
+import {start,scrambled} from './helpers.js'
 import {P} from '../server/perms.js'
-const run=(name,fn)=>test(name,async()=>{const s=await start();try{await fn(s);assert.deepEqual(s.errors,[])}finally{await s.stop()}})
+const run=(name,fn,options)=>test(name,async()=>{const s=await start(options);try{await fn(s);assert.deepEqual(s.errors,[])}finally{await s.stop()}})
 const say=(u,c,content='hi')=>u.call('POST',`/channels/${c}/messages`,{content})
 run('a timeout leaves reading only, survives rejoining and ends by itself',async s=>{
  const w=await s.world(),ann=await s.user('ann',w.code),bob=await s.user('bob',w.code),at=`/servers/${w.server}/members/${ann.id}/timeout`,everyone=s.app.db.get('select id from roles').id
@@ -32,6 +32,40 @@ run('marking a server read clears it everywhere',async s=>{
  const w=await s.world(),ann=await s.user('ann',w.code),unread=()=>s.app.ctx.snapshot(ann.id).channels.filter(c=>c.kind==='text'&&!c.thread&&(c.last>c.read||c.mentions)).length
  await say(w.owner,w.general,'@ann look');assert.equal(unread(),1);assert.equal((await ann.call('POST',`/servers/${w.server}/read`,{})).status,200);assert.equal(unread(),0);assert.equal((await ann.call('POST','/servers/999/read',{})).status,404)
 })
+run('a webhook goes when the person who made it leaves, is banned or deletes their account',async s=>{
+ const w=await s.world(),role=(await w.owner.call('POST',`/servers/${w.server}/roles`,{name:'mods'})).body.id
+ await w.owner.call('PATCH','/roles/'+role,{perms:P.VIEW|P.SEND|P.MANAGE_CHANNELS})
+ const post=async path=>(await fetch(s.base+path,{method:'POST',headers:{'content-type':'application/json'},body:'{"content":"hello"}'})).status
+ const hook=async u=>(await u.call('POST',`/channels/${w.general}/webhooks`,{name:'Builds'})).body.path
+ const mod=async name=>{const u=await s.user(name,w.code);await w.owner.call('PUT',`/servers/${w.server}/members/${u.id}/roles/${role}`,{});return u}
+ const kept=await hook(w.owner),ends={ann:u=>w.owner.call('PUT',`/servers/${w.server}/bans/${u.id}`,{}),bob:u=>w.owner.call('DELETE',`/servers/${w.server}/members/${u.id}`),cat:u=>u.call('DELETE',`/servers/${w.server}/members/me`),dan:u=>u.call('DELETE','/me',{password:'correct horse dan'})}
+ for(const [name,end] of Object.entries(ends)){
+  const u=await mod(name),path=await hook(u);assert.equal(await post(path),204);assert.equal((await end(u)).status,200);assert.equal(await post(path),404,name)
+ }
+ assert.equal(await post(kept),204)
+})
+run('leaving first does not avoid a ban',async s=>{
+ const w=await s.world(),ann=await s.user('ann',w.code),bob=await s.user('bob',w.code),at=`/servers/${w.server}/bans/`
+ await ann.call('DELETE',`/servers/${w.server}/members/me`)
+ assert.equal((await bob.call('PUT',at+ann.id,{})).status,403);assert.equal((await w.owner.call('PUT',at+'999',{})).status,404)
+ assert.equal((await w.owner.call('PUT',at+ann.id,{})).status,200);assert.equal((await ann.call('POST','/invites/'+w.code,{})).status,403)
+})
+run('a blocked person cannot pin in a direct message',async s=>{
+ const w=await s.world(),ann=await s.user('ann',w.code),bob=await s.user('bob',w.code),dm=(await ann.call('POST','/dms',{users:[bob.id]})).body.id
+ const id=(await ann.call('POST',`/channels/${dm}/messages`,{sealed:scrambled()})).body.message.id,pin=(u,pinned)=>u.call('PUT',`/messages/${id}/pin`,{pinned})
+ assert.equal((await pin(bob,true)).status,200);await ann.call('PUT','/blocks/'+bob.id,{})
+ assert.equal((await pin(bob,false)).status,403);assert.equal((await pin(ann,false)).status,403)
+ await ann.call('DELETE','/blocks/'+bob.id);assert.equal((await pin(bob,false)).status,200)
+})
+run('uploads that finish together cannot pass the storage quota',async s=>{
+ const w=await s.world(),size=600000
+ const begin=async()=>(await w.owner.call('POST',`/channels/${w.general}/uploads`,{name:'a.bin',size})).body.id
+ const finish=id=>fetch(`${s.base}/api/uploads/${id}?from=0`,{method:'PUT',headers:{origin:s.base,cookie:w.owner.cookie()},body:Buffer.alloc(size)}).then(r=>r.status)
+ // Both fit when they start, but not together.
+ const first=await begin(),direct=()=>fetch(`${s.base}/api/channels/${w.general}/files`,{method:'POST',headers:{origin:s.base,cookie:w.owner.cookie()},body:Buffer.alloc(size)}).then(r=>r.status)
+ assert.equal(await direct(),201);assert.equal(await finish(first),413)
+ assert.equal(s.app.db.get('select sum(size) n from files').n,size)
+},{quota:1000000})
 test('moderation in the interface',{timeout:40000},async()=>{
  const s=await start({publicDir:'chat/public'}),browser=await chromium.launch(),problems=[]
  try{

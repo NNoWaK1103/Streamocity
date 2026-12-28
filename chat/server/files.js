@@ -16,12 +16,14 @@ export function files(ctx,{dir,maxFile=25*1024*1024,quota=2*1024*1024*1024,idle=
  for(const f of readdirSync(dir))if(f.endsWith('.part'))unlinkSync(join(dir,f))
  const erase=ids=>{for(const {id} of ids)unlink(path(id)).catch(()=>{})}
  ctx.eraseFiles=erase
+ const stored=user=>db.get('select coalesce(sum(size),0) n from files where user_id=?',user).n
+ // Checked again when an upload finishes, because others may have finished meanwhile. Save right after, without waiting.
+ const room=(user,size)=>need(stored(user)+size<=quota,413,'You have used all of your upload space')
  async function receive(req,user,max){
   const claimed=Number(req.headers['content-length'])
   need(claimed>0,411,'The file is empty');need(claimed<=max,413,`Files can be at most ${Math.round(max/1048576)} MB`)
   need((busy.get(user)??0)<4,429,'Wait for your other uploads to finish')
-  const used=db.get('select coalesce(sum(size),0) n from files where user_id=?',user).n
-  need(used+claimed<=quota,413,'You have used all of your upload space')
+  room(user,claimed)
   busy.set(user,(busy.get(user)??0)+1)
   // A slow connection may take as long as it needs, but one that stops sending gives its place back.
   let moved=true;req.upload=true;const watch=setInterval(()=>{if(!moved)req.destroy();moved=false},idle)
@@ -30,8 +32,9 @@ export function files(ctx,{dir,maxFile=25*1024*1024,quota=2*1024*1024*1024,idle=
    await pipeline(req,async function*(source){for await(const c of source){moved=true;size+=c.length;need(size<=max,413,'That file is too large');if(head.length<16)head=Buffer.concat([head,c.subarray(0,16)]);yield c}},createWriteStream(part,{mode:0o600}))
    need(size===claimed,400,'The upload was interrupted')
    await rename(part,path(id))
+   room(user,size)
    return {id,size,type:sniff(head)}
-  }catch(e){await unlink(part).catch(()=>{});throw e.code==='ERR_STREAM_PREMATURE_CLOSE'||e.code==='ECONNRESET'?Object.assign(e,{quiet:true}):e}
+  }catch(e){await unlink(part).catch(()=>{});await unlink(path(id)).catch(()=>{});throw e.code==='ERR_STREAM_PREMATURE_CLOSE'||e.code==='ECONNRESET'?Object.assign(e,{quiet:true}):e}
   finally{clearInterval(watch);const n=busy.get(user)-1;n?busy.set(user,n):busy.delete(user)}
  }
  // Files in direct messages arrive encrypted. Whatever a sender says about one is not kept.
@@ -65,7 +68,7 @@ export function files(ctx,{dir,maxFile=25*1024*1024,quota=2*1024*1024*1024,idle=
    if(u.have===u.size&&parts.get(id)===u){
     perms.needChannel(user,u.channel,P.VIEW|P.SEND|P.ATTACH)
     const f=await open(path(id+'.part')),head=Buffer.alloc(16);let type;try{type=sniff(head.subarray(0,(await f.read(head,0,16,0)).bytesRead))}finally{await f.close()}
-    await rename(path(id+'.part'),path(id));const kept=hush(u.channel,{name:u.name,type,w:u.w,h:u.h});save({id,size:u.size,type:kept.type},user,'attachment',kept.name,u.channel,kept.w,kept.h);u.file={id,name:kept.name,type:kept.type,size:u.size,width:kept.w,height:kept.h}
+    await rename(path(id+'.part'),path(id));try{room(user,u.size)}catch(e){parts.delete(id);erase([{id}]);throw e}const kept=hush(u.channel,{name:u.name,type,w:u.w,h:u.h});save({id,size:u.size,type:kept.type},user,'attachment',kept.name,u.channel,kept.w,kept.h);u.file={id,name:kept.name,type:kept.type,size:u.size,width:kept.w,height:kept.h}
    }
    return u
   }finally{clearInterval(watch);u.req=null;free()}

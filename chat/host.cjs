@@ -4700,7 +4700,7 @@ function build({ db, perms, auth: auth2, limits, config }) {
   ctx.onMessageDelete = [];
   route("PUT", "/messages/:message/pin", ({ user, p, body }) => {
     const m = visibleMessage(user, p.message), dm = !db.get("select server_id from channels where id=?", m.channel_id).server_id;
-    need(dm || perms.channel(user, m.channel_id) & P.MANAGE_MESSAGES, 403, "You do not have permission to do that");
+    need(perms.channel(user, m.channel_id) & (dm ? P.SEND : P.MANAGE_MESSAGES), 403, "You do not have permission to do that");
     const pinned = body.pinned !== false;
     if (pinned) need(db.get("select count(*) n from messages where channel_id=? and pinned=1", m.channel_id).n < 50, 400, "A channel can have at most 50 pins");
     db.run("update messages set pinned=? where id=?", +pinned, m.id);
@@ -4938,13 +4938,14 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
     });
   };
   ctx.eraseFiles = erase;
+  const stored = (user) => db.get("select coalesce(sum(size),0) n from files where user_id=?", user).n;
+  const room = (user, size) => need(stored(user) + size <= quota, 413, "You have used all of your upload space");
   async function receive(req, user, max) {
     const claimed = Number(req.headers["content-length"]);
     need(claimed > 0, 411, "The file is empty");
     need(claimed <= max, 413, `Files can be at most ${Math.round(max / 1048576)} MB`);
     need((busy.get(user) ?? 0) < 4, 429, "Wait for your other uploads to finish");
-    const used = db.get("select coalesce(sum(size),0) n from files where user_id=?", user).n;
-    need(used + claimed <= quota, 413, "You have used all of your upload space");
+    room(user, claimed);
     busy.set(user, (busy.get(user) ?? 0) + 1);
     let moved = true;
     req.upload = true;
@@ -4966,9 +4967,12 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
       }, (0, import_node_fs.createWriteStream)(part2, { mode: 384 }));
       need(size === claimed, 400, "The upload was interrupted");
       await (0, import_promises.rename)(part2, path(id));
+      room(user, size);
       return { id, size, type: sniff2(head) };
     } catch (e) {
       await (0, import_promises.unlink)(part2).catch(() => {
+      });
+      await (0, import_promises.unlink)(path(id)).catch(() => {
       });
       throw e.code === "ERR_STREAM_PREMATURE_CLOSE" || e.code === "ECONNRESET" ? Object.assign(e, { quiet: true }) : e;
     } finally {
@@ -5071,6 +5075,13 @@ function files(ctx, { dir, maxFile = 25 * 1024 * 1024, quota = 2 * 1024 * 1024 *
           await f.close();
         }
         await (0, import_promises.rename)(path(id + ".part"), path(id));
+        try {
+          room(user, u.size);
+        } catch (e) {
+          parts.delete(id);
+          erase([{ id }]);
+          throw e;
+        }
         const kept = hush(u.channel, { name: u.name, type, w: u.w, h: u.h });
         save({ id, size: u.size, type: kept.type }, user, "attachment", kept.name, u.channel, kept.w, kept.h);
         u.file = { id, name: kept.name, type: kept.type, size: u.size, width: kept.w, height: kept.h };
@@ -5613,6 +5624,9 @@ function webhooks(ctx) {
     db.run("delete from webhooks where user_id=?", w.id);
     ctx.audit(c.server_id, user, "removed webhook", ctx.getUser(w.id).display);
     return { body: {} };
+  });
+  ctx.onLeave.push((user, server) => {
+    if (server) db.run("delete from webhooks where created_by=? and channel_id in(select id from channels where server_id=?)", user, server);
   });
   ctx.raw.push(async (req, res, url, { ip }) => {
     const m = /^\/api\/hooks\/(\d{1,16})\/([\w-]{43})(\/github)?$/.exec(url.pathname);
@@ -6232,7 +6246,7 @@ function social(ctx) {
   });
   route("PUT", "/servers/:server/bans/:user", ({ user, p, body }) => {
     target(user, p.server, p.user, P.BAN);
-    need(perms.server(p.user, p.server), 404, "Member not found");
+    need(getUser(p.user) && !getUser(p.user).bot, 404, "User not found");
     const reason = text(body.reason ?? "", "Reason", { min: 0, max: 200 });
     db.tx(() => {
       db.run("insert or replace into bans values(?,?,?)", p.server, p.user, reason);
@@ -6267,6 +6281,7 @@ function social(ctx) {
     const near = ctx.gateway.peersOf(user), old = db.all("select id from files where user_id=? and (kind='avatar' or kind='attachment' and message_id is null)", user);
     db.tx(() => {
       for (const t of ["sessions", "members", "recipients", "reads", "mentions", "reactions", "notify", "votes", "going", "totp", "recovery", "saved", "keys"]) db.run(`delete from ${t} where user_id=?`, user);
+      db.run("delete from webhooks where created_by=?", user);
       db.run("delete from relations where user_id=?1 or other_id=?1", user);
       db.run("delete from invites where creator_id=?", user);
       for (const f of old) db.run("delete from files where id=?", f.id);

@@ -198,7 +198,9 @@ export function social(ctx){
   return {body:{}}
  })
  route('PUT','/servers/:server/bans/:user',({user,p,body})=>{
-  target(user,p.server,p.user,P.BAN);need(perms.server(p.user,p.server),404,'Member not found')
+  target(user,p.server,p.user,P.BAN)
+  // Leaving first must not be a way around a ban, so the person does not have to be a member.
+  need(getUser(p.user)&&!getUser(p.user).bot,404,'User not found')
   const reason=text(body.reason??'','Reason',{min:0,max:200})
   db.tx(()=>{db.run('insert or replace into bans values(?,?,?)',p.server,p.user,reason);db.run('delete from invites where server_id=? and creator_id=?',p.server,p.user);audit(p.server,user,'banned',getUser(p.user).display+(reason?' · '+reason:''))})
   ctx.remove(p.user,p.server);return {body:{}}
@@ -226,6 +228,7 @@ export function social(ctx){
   const near=ctx.gateway.peersOf(user),old=db.all("select id from files where user_id=? and (kind='avatar' or kind='attachment' and message_id is null)",user)
   db.tx(()=>{
    for(const t of ['sessions','members','recipients','reads','mentions','reactions','notify','votes','going','totp','recovery','saved','keys'])db.run(`delete from ${t} where user_id=?`,user)
+   db.run('delete from webhooks where created_by=?',user)
    db.run('delete from relations where user_id=?1 or other_id=?1',user);db.run('delete from invites where creator_id=?',user)
    for(const f of old)db.run('delete from files where id=?',f.id)
    db.run("update users set username=?,display='Deleted user',bio='',note='',status='online',avatar=null,password='deleted' where id=?",'deleted_'+user.toString(36),user)

@@ -33,6 +33,8 @@ export function webhooks(ctx){
   const w=db.get('select user_id id,channel_id channel from webhooks where user_id=?',int(Number(p.webhook),'Webhook'));need(w,404,'Webhook not found');const c=mayManage(user,w.channel)
   db.run('delete from webhooks where user_id=?',w.id);ctx.audit(c.server_id,user,'removed webhook',ctx.getUser(w.id).display);return {body:{}}
  })
+ // Whoever made a webhook knows its secret address, so it goes when they leave the server, however that happens.
+ ctx.onLeave.push((user,server)=>{if(server)db.run('delete from webhooks where created_by=? and channel_id in(select id from channels where server_id=?)',user,server)})
  // Called by other programs. The address itself is the key, so no cookie counts here and no page is involved.
  ctx.raw.push(async(req,res,url,{ip})=>{
   const m=/^\/api\/hooks\/(\d{1,16})\/([\w-]{43})(\/github)?$/.exec(url.pathname);if(!m)return false
