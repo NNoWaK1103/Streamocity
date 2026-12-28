@@ -2,6 +2,7 @@
 // LOOKS=Clean,Detail also scores the display filters. The ssim column is the browser's own enlargement.
 // npm run quality:chat            all combinations
 // npm run quality:chat -- AV1 480 350000   just one
+// FPS=60 npm run quality:chat -- VP9 720 1500000   at another frame rate
 import {build} from 'esbuild'
 import {createServer} from 'node:http'
 import {chromium} from 'playwright'
@@ -9,7 +10,7 @@ const page=`
 import {configureVideo} from './pipeline.js'
 import {ordered} from './codecs.js'
 import {renderer} from './renderer.js'
-const W=1280,H=720,FPS=24,canvas=()=>Object.assign(document.createElement('canvas'),{width:W,height:H})
+const W=1280,H=720,FPS=${+(process.env.FPS??24)},canvas=()=>Object.assign(document.createElement('canvas'),{width:W,height:H})
 const random=seed=>()=>(seed=Math.imul(seed^seed>>>15,seed|1),seed^=seed+Math.imul(seed^seed>>>7,seed|61),((seed^seed>>>14)>>>0)/4294967296)
 // Natural pictures have detail at every size, strongest at the largest.
 function texture(w,h,seed,tint){

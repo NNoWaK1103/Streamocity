@@ -79,6 +79,9 @@ create trigger messages_fts_edit after update of content on messages when new.se
 `,`
 -- Webhooks used to stay after their creator left the server. This removes the ones already left behind.
 delete from webhooks where not exists(select 1 from channels c join members m on m.server_id=c.server_id where c.id=webhooks.channel_id and m.user_id=webhooks.created_by);
+`,`
+-- An invite can lead straight to one channel.
+alter table invites add column channel_id integer references channels on delete set null;
 `]
 export function open(path){
  const db=new DatabaseSync(path)

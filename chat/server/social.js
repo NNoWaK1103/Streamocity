@@ -214,7 +214,7 @@ export function social(ctx){
  // --- Invites. People manage their own, and server managers manage all of them.
  route('GET','/servers/:server/invites',({user,p})=>{
   const all=perms.needServer(user,p.server,0)&P.MANAGE_SERVER
-  return {body:{invites:db.all('select code,creator_id creator,u.display who,expires,max_uses max,uses from invites join users u on u.id=creator_id where server_id=? and (expires is null or expires>?) and (max_uses is null or uses<max_uses) and (?=1 or creator_id=?)',p.server,Date.now(),all?1:0,user)}}
+  return {body:{invites:db.all('select code,creator_id creator,u.display who,expires,max_uses max,uses,channel_id channel from invites join users u on u.id=creator_id where server_id=? and (expires is null or expires>?) and (max_uses is null or uses<max_uses) and (?=1 or creator_id=?)',p.server,Date.now(),all?1:0,user)}}
  })
  route('DELETE','/servers/:server/invites/:code',({user,p})=>{
   const all=perms.needServer(user,p.server,0)&P.MANAGE_SERVER

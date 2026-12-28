@@ -4,7 +4,7 @@ A self-hosted chat and streaming app inspired by Discord. One Node.js process an
 ## Try it in five minutes
 1. Install Node.js 24, then run `Start-Chat.cmd` on Windows or `Start-Chat.sh` on Linux. Your browser opens.
 2. Create the first account. It needs no invite.
-3. Choose **Add a server**, then the link icon next to its name to invite people.
+3. Choose **Add a server**, then the link icon next to its name to invite people. The link icon next to a channel makes a link that opens that channel first.
 4. Click **Lounge** to join voice, then **Share screen**.
 
 This works on one computer only, because browsers allow microphones and screen sharing only on HTTPS or the same computer. To see both sides, open a private window and join with an invite. To bring in friends, see [Host it online](#host-it-online).
@@ -161,7 +161,7 @@ Voice, cameras and screens go directly between people, so the server carries onl
 - Voice targets 32 kbps of audio for each listener. `npm run bench:chat` measured about 45 kbps each on the wire with a constant tone, and about 5 kbps while muted.
 - The same test sent about 500 kbps for each viewer of the Movie preset, and nothing extra with no viewers. It uses a synthetic picture on one PC.
 - A screen is sent only to people who press **Watch**. Upload grows with each viewer.
-- **Best picture** (the default codec choice) sends AV1 up to 720p30. When a very fast scene makes frames go missing, that viewer's stream changes to VP9 without interruption, and only then gets smaller. It returns to AV1 when things calm down. **Low power** prefers what the graphics hardware handles, which usually needs more upload for the same picture.
+- **Best picture** (the default codec choice) sends AV1 if both computers say they handle it smoothly. When a very fast scene makes frames go missing, that viewer's stream changes to VP9 without interruption, and only then gets smaller. It returns to AV1 when things calm down. **Low power** prefers what the graphics hardware handles, which usually needs more upload for the same picture.
 - `npm run quality:chat` scores every received frame against the original (SSIM, 1 is identical). It takes about two minutes. One run in Chromium 161, encoding on the processor, with made-up scenes rather than real films:
 
   | Film-like scene | VP8 | VP9 | AV1 |
@@ -171,7 +171,18 @@ Voice, cameras and screens go directly between people, so the server carries onl
   | 720p at 600 kbps (**Movie HD**) | 0.792 | 0.873 | 0.886 |
 
   AV1 took 6 to 10 ms of processor time per frame for each viewer in that scene, VP8 4 to 9 ms. In the fastest scene AV1 fell to 10 frames a second at 480p and 600 kbps, while VP9 kept all 24. That is why the app changes codec. **Movie HD** suits calm films. For fast action choose **Movie** or **Motion**.
-- Quality presets and sender limits are shared with OpenStream. **Game** and **Full HD** are new and have not been measured for quality.
+- **60 fps:** **Smooth** (720p, 1.5 Mbps), **Game** (720p, 3 Mbps) and **Game HD** (1080p, 4.5 Mbps). Scores at 60 fps in the fast made-up game scene, one run on one PC, encoding on the processor:
+
+  | Fast game scene, 60 fps | VP8 | VP9 | AV1 |
+  |---|---|---|---|
+  | 720p at 1.5 Mbps (**Smooth**) | not run | 0.812 | 0.810 |
+  | 720p at 2 Mbps | 0.774 | 0.877 | 0.877 |
+  | 720p at 3 Mbps (**Game**) | 0.862 | 0.928 | 0.942 |
+  | 1080p at 4.5 Mbps (**Game HD**) | 0.807 | 0.837 | 0.854 |
+  | 1080p at 6 Mbps | 0.832 | 0.856 | 0.850 |
+
+  All of these kept 56 to 60 frames a second. 480p at 60 fps scored lower than 720p at the same bitrate, so there is no such option. 60 fps takes over twice the encoding work of 24 fps for every viewer. AV1 took about 10 ms of processor time per frame at 1080p. Real games were not tested, and neither were graphics card encoders.
+- Quality presets and sender limits are shared with OpenStream. **Full HD** has not been measured for quality at its own 30 fps.
 - When a viewer's connection or computer cannot keep up, only that viewer's picture gets smaller, and it grows back when things improve. `npm run adapt:chat 350` measured this once with a demanding moving scene over a 350 kbps link shared with voice: a fixed 480p picture managed 0.6 frames per second, and adapting gave 427×240 at 17. The browser's own scaling gave 318×180 at 17. At 200 kbps none of them were watchable.
 - Viewers can choose **Picture options** on a stream. **Sharper** enlarges the picture smoothly and then sharpens it, on the viewer's own graphics card and only while the picture is enlarged. It adds no upload. It is a filter, not AI, and cannot restore detail that was never sent. Scores for a 480p AV1 stream at 600 kbps enlarged 1.5 times, the same step as 720p on a Full HD screen (one run, made-up scenes, `LOOKS=Detail,Crisp npm run quality:chat -- AV1 480 600000`):
 
