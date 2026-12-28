@@ -73,6 +73,12 @@ test('moderation in the interface',{timeout:40000},async()=>{
   assert.equal((await b.locator('.composer').innerText()).trim(),'','nothing is written above the message box')
   await a.getByRole('button',{name:'Settings for general'}).click();await a.getByLabel('Slow mode').selectOption('3600');await a.getByRole('button',{name:'Save',exact:true}).click();await b.getByText('Slow mode is on').waitFor();await a.getByRole('button',{name:'Close',exact:true}).click()
   await a.locator('.members').getByRole('button',{name:/ann/}).click();await a.getByRole('button',{name:'Time out'}).click();await a.getByLabel('For how long').selectOption('60');await a.getByRole('dialog').getByRole('button',{name:'Time out'}).click();await b.getByText('You are timed out until').waitFor()
-  await a.locator('.members').getByRole('button',{name:/ann/}).click();await a.getByRole('button',{name:'End timeout'}).click();await b.getByRole('textbox',{name:'Message',exact:true}).waitFor();assert.deepEqual(problems,[]);assert.deepEqual(s.errors,[])
+  await a.locator('.members').getByRole('button',{name:/ann/}).click();await a.getByRole('button',{name:'End timeout'}).click();await b.getByRole('textbox',{name:'Message',exact:true}).waitFor()
+  // Someone who already left is banned from their name on an old message.
+  await a.getByRole('dialog').getByRole('button',{name:'Close',exact:true}).click()
+  await say(ann,w.general,'goodbye');await a.getByText('goodbye').waitFor();await ann.call('DELETE',`/servers/${w.server}/members/me`);await a.locator('.members').getByRole('button',{name:/ann/}).waitFor({state:'detached'})
+  await a.locator('.message',{hasText:'goodbye'}).getByRole('button',{name:'ann'}).first().click();await a.getByRole('button',{name:'Ban',exact:true}).click();await a.getByRole('dialog').getByRole('button',{name:'Ban',exact:true}).click()
+  await a.getByRole('dialog').waitFor({state:'detached'});assert.equal((await ann.call('POST','/invites/'+w.code,{})).status,403)
+  assert.deepEqual(problems,[]);assert.deepEqual(s.errors,[])
  }finally{await browser.close();await s.stop()}
 })

@@ -1,9 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright'
+import {mkdtempSync,rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {start} from './helpers.js'
 import {github} from '../server/webhooks.js'
 import {P} from '../server/perms.js'
+import {open} from '../server/db.js'
 const repository={full_name:'me/app'},sender={login:'nick'}
 test('GitHub events become short messages',()=>{
  const commits=Array.from({length:7},(_,i)=>({message:`Fix ${i}\n\nlong body`}))
@@ -28,6 +32,20 @@ test('webhooks post without a page, and only with the right address',async()=>{
   const role=(await w.owner.call('POST',`/servers/${w.server}/roles`,{name:'mods'})).body.id,everyone=s.app.db.get('select id from roles where everyone=1').id;await w.owner.call('PATCH','/roles/'+role,{perms:P.MANAGE_CHANNELS});await w.owner.call('PUT',`/servers/${w.server}/members/${ann.id}/roles/${role}`,{});assert.equal((await ann.call('GET',at)).status,200);await w.owner.call('PUT',`/channels/${w.general}/overrides/${everyone}`,{allow:0,deny:P.VIEW});assert.equal((await ann.call('GET',at)).status,404)
   let status;for(let i=0;i<35;i++)status=await send(path,{content:'n'+i});assert.equal(status,429);await w.owner.call('DELETE','/webhooks/'+id);assert.equal(await send(path,{content:'late'}),404);assert.ok((await w.owner.call('GET',`/channels/${w.general}/messages`)).body.messages.length>5,'old messages stay');assert.deepEqual(s.errors,[])
  }finally{await s.stop()}
+})
+test('updating removes webhooks left behind by people who are gone',async()=>{
+ const dir=mkdtempSync(join(tmpdir(),'hooks-')),path=join(dir,'chat.db'),s=await start({database:path})
+ let kept
+ try{
+  const w=await s.world(),ann=await s.user('ann',w.code),role=(await w.owner.call('POST',`/servers/${w.server}/roles`,{name:'mods'})).body.id
+  await w.owner.call('PATCH','/roles/'+role,{perms:P.MANAGE_CHANNELS});await w.owner.call('PUT',`/servers/${w.server}/members/${ann.id}/roles/${role}`,{})
+  const make=async u=>(await u.call('POST',`/channels/${w.general}/webhooks`,{name:'Builds'})).body.id
+  kept=await make(w.owner);await make(ann)
+  // How an older version left things: the person is gone and the webhook is not.
+  s.app.db.run('delete from members where user_id=?',ann.id);s.app.db.run('pragma user_version='+(s.app.db.get('pragma user_version').user_version-1))
+ }finally{await s.stop()}
+ const db=open(path)
+ try{assert.deepEqual(db.all('select user_id id from webhooks').map(r=>r.id),[kept])}finally{db.close();rmSync(dir,{recursive:true,force:true})}
 })
 test('creating a webhook in the interface',{timeout:30000},async()=>{
  const s=await start({publicDir:'chat/public'}),browser=await chromium.launch(),problems=[]
