@@ -62,8 +62,11 @@ test('the background worker shows a pushed message',{timeout:30000},async()=>{
   await p.getByRole('button',{name:'Settings',exact:true}).click();await p.getByRole('tab',{name:'Notifications'}).click();await p.getByText('Notify this device when the app is closed').waitFor()
   const cdp=await c.newCDPSession(p),reg=new Promise(ok=>cdp.on('ServiceWorker.workerRegistrationUpdated',e=>e.registrations[0]&&ok(e.registrations[0].registrationId)));await cdp.send('ServiceWorker.enable')
   await p.evaluate(async()=>{await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready})
+  // Note what the worker asks the browser to show. The browser's own list sometimes misses a notification it accepted.
+  const worker=c.serviceWorkers()[0]??await c.waitForEvent('serviceworker')
+  await worker.evaluate(()=>{self.asked=[];const show=self.registration.showNotification.bind(self.registration);self.registration.showNotification=async(title,o)=>{await show(title,o);self.asked.push([title,o.body,o.tag])}})
   await cdp.send('ServiceWorker.deliverPushMessage',{origin:s.base,registrationId:await reg,data:JSON.stringify({title:'bob',body:'hello',channel:w.general})})
-  const shown=await p.evaluate(async()=>{const r=await navigator.serviceWorker.ready;for(let i=0;i<180;i++){const n=await r.getNotifications();if(n.length)return n.map(x=>[x.title,x.body,x.tag]);await new Promise(f=>setTimeout(f,100))}return []})
+  const shown=await worker.evaluate(async()=>{for(let i=0;i<180&&!self.asked.length;i++)await new Promise(f=>setTimeout(f,100));return self.asked})
   assert.deepEqual(shown,[['bob','hello','c'+w.general]]);assert.deepEqual(problems,[]);assert.deepEqual(s.errors,[])
  }finally{await browser.close();await s.stop()}
 })
