@@ -133,10 +133,10 @@ export function build({db,perms,auth,limits,config}){
    need(!db.get('select 1 from users where username=?',name),409,'That username is taken')
    db.run('insert into users(id,username,display,password,color,created) values(?,?,?,?,?,?)',id,name,display,hash,Math.floor(Math.random()*8),Date.now())
    if(i)join(id,i)
-   return i?.server_id
+   return i&&{server:i.server_id,channel:i.channel_id??undefined}
   })
-  if(server)joined(server)
-  return {status:201,token:auth.issue(id,agent),body:{user:getUser(id),server}}
+  if(server)joined(server.server)
+  return {status:201,token:auth.issue(id,agent),body:{user:getUser(id),...server}}
  },true)
  route('POST','/login',async({body,ip,agent})=>{
   limits.take('login:'+ip,20,300)
@@ -353,20 +353,28 @@ export function build({db,perms,auth,limits,config}){
   perms.needServer(user,p.server,P.INVITE)
   limits.take('invite:'+user,20,3600)
   const code=randomBytes(9).toString('base64url'),hours=int(body.hours??168,'Expiry',{max:8760}),uses=int(body.uses??0,'Uses',{max:1000})
+  let channel=null
+  if(body.channel!==undefined){
+   channel=int(body.channel,'Channel');perms.needChannel(user,channel);need(db.get('select 1 from channels where id=? and server_id=?',channel,p.server),404,'Channel not found')
+   // The link shows the channel's name to anyone who opens it, and a newcomer could not enter.
+   need(perms.newcomer(channel),400,'New people cannot see this channel. Invite them to the server and give them a role that can')
+  }
   db.run('delete from invites where expires<?',Date.now())
-  db.run('insert into invites(code,server_id,creator_id,expires,max_uses) values(?,?,?,?,?)',code,p.server,user,hours?Date.now()+hours*3600000:null,uses||null)
+  db.run('insert into invites(code,server_id,creator_id,expires,max_uses,channel_id) values(?,?,?,?,?,?)',code,p.server,user,hours?Date.now()+hours*3600000:null,uses||null,channel)
   return {status:201,body:{code}}
  })
  route('GET','/invites/:code',({p,ip})=>{
   limits.take('peek:'+ip,30,60)
   const i=invite(p.code)
-  return {body:db.get('select s.id,s.name,(select count(*) from members where server_id=s.id) members,u.display inviter from servers s,users u where s.id=? and u.id=?',i.server_id,i.creator_id)}
+  const s=db.get('select s.id,s.name,(select count(*) from members where server_id=s.id) members,u.display inviter from servers s,users u where s.id=? and u.id=?',i.server_id,i.creator_id)
+  // The channel may have become private since the link was made.
+  return {body:i.channel_id&&perms.newcomer(i.channel_id)?{...s,channel:db.get('select name,kind from channels where id=?',i.channel_id)}:s}
  },true)
  route('POST','/invites/:code',({user,p})=>{
   limits.take('join:'+user,20,600)
   const i=invite(p.code)
   if(db.tx(()=>join(user,i)))joined(i.server_id)
-  return {body:{server:i.server_id}}
+  return {body:{server:i.server_id,channel:i.channel_id&&perms.channel(user,i.channel_id)&P.VIEW?i.channel_id:undefined}}
  })
 
  Object.assign(ctx,{snapshot,hydrate,authors,getUser,visibleMessage,message,post,limits,auth,config,serverChannel,joined})

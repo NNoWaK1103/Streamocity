@@ -42,10 +42,10 @@ test('updating removes webhooks left behind by people who are gone',async()=>{
   const make=async u=>(await u.call('POST',`/channels/${w.general}/webhooks`,{name:'Builds'})).body.id
   kept=await make(w.owner);await make(ann)
   // How an older version left things: the person is gone and the webhook is not.
-  s.app.db.run('delete from members where user_id=?',ann.id);s.app.db.run('pragma user_version='+(s.app.db.get('pragma user_version').user_version-1))
+  s.app.db.run('delete from members where user_id=?',ann.id);s.app.db.run('alter table invites drop column channel_id');s.app.db.run('pragma user_version=15')
  }finally{await s.stop()}
  const db=open(path)
- try{assert.deepEqual(db.all('select user_id id from webhooks').map(r=>r.id),[kept])}finally{db.close();rmSync(dir,{recursive:true,force:true})}
+ try{assert.deepEqual(db.all('select user_id id from webhooks').map(r=>r.id),[kept]);assert.equal(db.get('select channel_id c from invites').c,null)}finally{db.close();rmSync(dir,{recursive:true,force:true})}
 })
 test('creating a webhook in the interface',{timeout:30000},async()=>{
  const s=await start({publicDir:'chat/public'}),browser=await chromium.launch(),problems=[]

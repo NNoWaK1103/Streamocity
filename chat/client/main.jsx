@@ -1,8 +1,8 @@
 import {render} from 'preact'
 import {useEffect,useState} from 'preact/hooks'
-import {attempt,boot,call,open,openServer} from './api.js'
+import {arrive,attempt,boot,call,open,openServer} from './api.js'
 import {state,set,useStore,pref,toast} from './store.js'
-import {Auth,Leaving,inviteCode} from './auth.jsx'
+import {Auth,Leaving,takeInvite} from './auth.jsx'
 import {Avatar,Icon,IconButton,Toast,initials,nameOf} from './ui.jsx'
 import {Composer,Messages,Typing} from './messages.jsx'
 import {AddChannel,AddServer,ChannelSettings,Invite,Pins,ServerSettings,UserSettings,applyTheme} from './dialogs.jsx'
@@ -36,6 +36,7 @@ function ChannelRow({c}){
  const s=useStore(),voice=c.kind==='voice'
  return <li><div class={'row'+(s.channel===c.id?' on':'')+(unread(c)?' unread':'')}>
   <button type="button" onClick={()=>voice&&slots.openVoice?slots.openVoice(c):open(c.id)}><Icon name={voice?'voice':'hash'}/><span>{c.name}</span>{!!c.mentions&&<i class="badge">{c.mentions}</i>}</button>
+  {can(server(c.server),P.INVITE)&&<IconButton icon="link" label={`Invite to ${c.name}`} onClick={()=>modal(Invite,{sid:c.server,c})}/>}
   {can(c,P.MANAGE_CHANNELS)&&<IconButton icon="gear" label={`Settings for ${c.name}`} onClick={()=>modal(ChannelSettings,{c})}/>}
  </div>{slots.channelExtra.map((X,i)=><X key={i} c={c}/>)}</li>
 }
@@ -70,7 +71,7 @@ function App(){
   const n=[...s.channels.values()].reduce((a,c)=>a+(c.server?c.mentions:+unread(c)),0),c=s.channels.get(s.channel)
   document.title=(n?`(${n}) `:'')+(c?channelTitle(c)+' · ':'')+'OpenStream Chat'
  })
- useEffect(()=>{const code=inviteCode();if(s.phase==='app'&&code){history.replaceState(null,'','/');call('POST','/invites/'+code,{}).then(r=>setTimeout(()=>openServer(r.server),200),e=>toast(e.message))}},[s.phase])
+ useEffect(()=>{const code=s.phase==='app'&&takeInvite();if(code){call('POST','/invites/'+code,{}).then(arrive,e=>toast(e.message))}},[s.phase])
  if(s.phase==='leaving')return <><Leaving/><Toast/></>
  if(s.phase==='loading')return <main class="auth"><p class="dim">Connecting…</p></main>
  return <>{s.phase==='auth'?s.setup?<Auth/>:<main class="auth"><p class="dim">Loading…</p></main>:<div class={'app '+s.drawer}>{!s.connected&&<p class="offline" role="status">Connection lost. Reconnecting…</p>}<Rail/><Channels/><Main/>{s.drawer&&<button type="button" class="shade" aria-label="Close panel" onClick={()=>set({drawer:''})}/>}</div>}{s.phase==='app'&&<Ringing/>}{s.modal&&<s.modal/>}<Toast/></>

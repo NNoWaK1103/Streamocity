@@ -1,5 +1,5 @@
 import {useEffect,useState} from 'preact/hooks'
-import {call,openServer,open} from './api.js'
+import {arrive,call,openServer,open} from './api.js'
 import {slots} from './slots.js'
 import {openAll} from './secret.js'
 import {state,set,toast,pref} from './store.js'
@@ -14,7 +14,7 @@ const close=()=>set({modal:null})
 const once=(ready,then,tries=40)=>ready()?then():tries&&setTimeout(()=>once(ready,then,tries-1),50)
 export const AddServer=()=><Modal title="Add a server">
  <Form label="Create server" submit={async f=>{const {id}=await call('POST','/servers',f);close();once(()=>server(id),()=>openServer(id))}}><Field label="Server name" name="name" required maxlength="60"/></Form>
- <hr/><Form label="Join server" submit={async f=>{const r=await call('POST','/invites/'+encodeURIComponent(parseInvite(f.code)),{});close();once(()=>server(r.server),()=>openServer(r.server))}}><Field label="Have an invite?" name="code" placeholder="Paste a link or code" required autocomplete="off"/></Form>
+ <hr/><Form label="Join server" submit={async f=>{const r=await call('POST','/invites/'+encodeURIComponent(parseInvite(f.code)),{});close();arrive(r)}}><Field label="Have an invite?" name="code" placeholder="Paste a link or code" required autocomplete="off"/></Form>
 </Modal>
 export const AddChannel=({sid,parent,kind='text'})=><Modal title={kind==='category'?'New category':'New channel'}>
  <Form label="Create" submit={async f=>{const {id}=await call('POST',`/servers/${sid}/channels`,{name:f.name,kind:f.kind??kind,private:f.private==='on',...(parent?{parent}:{})});close();if((f.kind??kind)==='text')once(()=>state.channels.has(id),()=>open(id))}}>
@@ -22,13 +22,13 @@ export const AddChannel=({sid,parent,kind='text'})=><Modal title={kind==='catego
   <Field label="Name" name="name" required maxlength="60"/>
   <label class="check"><input type="checkbox" name="private"/> Private, visible only to roles you allow</label>
  </Form></Modal>
-export function Invite({sid}){
+export function Invite({sid,c}){
  const [link,setLink]=useState(''),[done,setDone]=useState(false)
- return <Modal title={'Invite people to '+server(sid)?.name}>
+ return <Modal title={'Invite people to '+(c?(c.kind==='text'?'#':'')+c.name:server(sid)?.name)}>
   {link?<><Field label="Send this link to a friend" readOnly value={link} onFocus={e=>e.currentTarget.select()}/><button type="button" class="primary" onClick={async()=>{if(await copy(link))setDone(true);else toast('Copy the link by hand')}}>{done?'Copied':'Copy link'}</button>{['localhost','127.0.0.1'].includes(location.hostname)&&<p class="dim">This address only works on this PC. Set ORIGIN to your public address to invite others.</p>}</>
-  :<Form label="Create link" submit={async f=>{const {code}=await call('POST',`/servers/${sid}/invites`,{hours:+f.hours,uses:+f.uses});setLink(location.origin+'/invite/'+code)}}>
+  :<><p class="dim">Anyone with the link can create an account here and join {server(sid)?.name}.{c&&' It opens this channel first.'}</p><Form label="Create link" submit={async f=>{const {code}=await call('POST',`/servers/${sid}/invites`,{hours:+f.hours,uses:+f.uses,channel:c?.id});setLink(location.origin+'/invite/'+code)}}>
    <label class="field"><span>Expires after</span><select name="hours"><option value="24">1 day</option><option value="168" selected>7 days</option><option value="720">30 days</option><option value="0">Never</option></select></label>
-   <label class="field"><span>Maximum uses</span><select name="uses"><option value="1">1</option><option value="10">10</option><option value="0" selected>No limit</option></select></label></Form>}
+   <label class="field"><span>Maximum uses</span><select name="uses"><option value="1">1</option><option value="10">10</option><option value="0" selected>No limit</option></select></label></Form></>}
  </Modal>
 }
 export const channelTabs=[],serverTabs=[],userTabs=[]

@@ -13,8 +13,10 @@ export const presets=[
  {id:'text',name:'Text',width:1280,height:720,fps:24,bitrate:600000,hint:'text'},
  {id:'hd',name:'HD',width:1280,height:720,fps:24,bitrate:1000000},
  {id:'motion',name:'Motion',width:854,height:480,fps:30,bitrate:1200000},
+ {id:'smooth',name:'Smooth',width:1280,height:720,fps:60,bitrate:1500000,hint:'motion'},
  {id:'game',name:'Game',width:1280,height:720,fps:60,bitrate:3000000,hint:'motion'},
- {id:'full',name:'Full HD',width:1920,height:1080,fps:30,bitrate:4500000,hint:'detail'}
+ {id:'full',name:'Full HD',width:1920,height:1080,fps:30,bitrate:4500000,hint:'detail'},
+ {id:'gamehd',name:'Game HD',width:1920,height:1080,fps:60,bitrate:4500000,hint:'motion'}
 ]
 const CAMERA={width:640,height:360,fps:24,bitrate:350000,hint:'motion'},VOICE_RATE=32000
 export const voice={channel:0,self:'',phase:'',members:new Map(),muted:pref.get('muted',false),deaf:false,mic:null,screen:null,camera:null,speaking:new Set(),ins:new Map(),quality:null,talking:false}
@@ -131,21 +133,20 @@ function quality(q){
  const n=(v,min,max,d)=>Number.isFinite(v)?Math.min(max,Math.max(min,v)):d
  return {width:n(q?.width,16,1920,854),height:n(q?.height,16,1080,480),fps:n(q?.fps,1,60,24),bitrate:n(q?.bitrate,50000,4500000,600000),audio:n(q?.audio,16000,96000,48000),codec:['AV1','H264','H265','VP9','VP8','best'].includes(q?.codec)?q.codec:'auto',hint:['text','motion','detail'].includes(q?.hint)?q.hint:'',adapt:q?.adapt!==false}
 }
-// Best picture: AV1 first, then VP9. Measured for ordinary streams only, so big and 60 fps ones keep the low-power choice.
-const suits=s=>s.codec==='best'&&s.height<=720&&s.fps<=30
 const smooth=async(method,name,s)=>{try{const {width,height,fps:framerate,bitrate}=s,x=await navigator.mediaCapabilities[method]({type:'webrtc',video:{contentType:'video/'+name,width,height,framerate,bitrate}});return x.supported&&x.smooth}catch{return false}}
 function prefer(pc,list,never){try{const t=pc.getTransceivers().find(t=>(t.sender.track??t.receiver.track)?.kind==='video');let codecs=RTCRtpReceiver.getCapabilities('video').codecs.filter(c=>c.mimeType!=='video/'+never);for(const n of list.toReversed())codecs=ordered(codecs,n);t.setCodecPreferences(codecs)}catch{/* The browser keeps its own order. */}}
 // Both codecs were agreed at the start, so changing needs no new connection and does not interrupt the picture.
 async function setCodec(sender,name){
  try{const p=sender.getParameters(),c=p.codecs.find(c=>c.mimeType==='video/'+name);if(!c||p.encodings[0].codec?.mimeType===c.mimeType)return;for(const e of p.encodings)e.codec=c;await sender.setParameters(p)}catch{/* Older browsers stay with the first codec. */}
 }
+// Best picture: AV1 first, then VP9. Measured from 480p24 to 1080p60, where both need clearly less than VP8.
 async function serve(peer,kind,sid,from,pass,only){
  const source=from?{stream:from.stream,settings:from.quality,probe:{get videoWidth(){return from.stats?.width},get videoHeight(){return from.stats?.height}}}:voice[kind];if(!source)return
  const origin=from?.peer,k=key(peer,kind)+(from?':'+origin:'');closeOut(k)
  const pc=new RTCPeerConnection({iceServers:ice}),o={pc,sid,peer,from,source,pass,only,kids:new Set(),pending:[],adapt:null};outs.set(k,o)
  pc.onicecandidate=e=>{if(e.candidate)signal(peer,{kind,sid,origin,candidate:e.candidate,sender:true})}
  pc.onconnectionstatechange=()=>{if(outs.get(k)!==o)return;if(['failed','closed'].includes(pc.connectionState))closeOut(k);else if(pc.connectionState==='connected'&&!from)balance(kind)}
- const s=source.settings,best=suits(s)&&await smooth('encodingInfo','AV1',s);if(outs.get(k)!==o)return
+ const s=source.settings,best=s.codec==='best'&&await smooth('encodingInfo','AV1',s);if(outs.get(k)!==o)return
  if(s.adapt||best)o.adapt=adapter(ladder(best,s.adapt))
  for(const t of source.stream.getTracks()){
   const sender=pc.addTrack(t,source.stream)
