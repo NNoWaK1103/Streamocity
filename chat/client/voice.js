@@ -13,8 +13,10 @@ export const presets=[
  {id:'text',name:'Text',width:1280,height:720,fps:24,bitrate:600000,hint:'text'},
  {id:'hd',name:'HD',width:1280,height:720,fps:24,bitrate:1000000},
  {id:'motion',name:'Motion',width:854,height:480,fps:30,bitrate:1200000},
+ {id:'smooth',name:'Smooth',width:1280,height:720,fps:60,bitrate:1500000,hint:'motion'},
  {id:'game',name:'Game',width:1280,height:720,fps:60,bitrate:3000000,hint:'motion'},
- {id:'full',name:'Full HD',width:1920,height:1080,fps:30,bitrate:4500000,hint:'detail'}
+ {id:'full',name:'Full HD',width:1920,height:1080,fps:30,bitrate:4500000,hint:'detail'},
+ {id:'gamehd',name:'Game HD',width:1920,height:1080,fps:60,bitrate:4500000,hint:'motion'}
 ]
 const CAMERA={width:640,height:360,fps:24,bitrate:350000,hint:'motion'},VOICE_RATE=32000
 export const voice={channel:0,self:'',phase:'',members:new Map(),muted:pref.get('muted',false),deaf:false,mic:null,screen:null,camera:null,speaking:new Set(),ins:new Map(),quality:null,talking:false}
@@ -36,13 +38,30 @@ function applyMic(){for(const t of voice.mic?.getAudioTracks()??[])t.enabled=!vo
 // Joining and leaving start a new visit. A device that is allowed later belongs to the visit it was asked in.
 let visit=0,asks=0
 const release=stream=>stream.getTracks().forEach(t=>t.stop())
+export const askMic=()=>{const p=pref.get('audio',{}),clean=p.clean!==false;return navigator.mediaDevices.getUserMedia({audio:{deviceId:p.input?{ideal:p.input}:undefined,echoCancellation:true,noiseSuppression:clean,autoGainControl:clean,channelCount:1}})}
+// Loudness as a position from 0 to 100, over the range from -60 to -10 decibels.
+export const loudness=rms=>Math.max(0,Math.min(100,(20*Math.log10(rms||1e-9)+60)*2))
+const tuning=()=>{const p=pref.get('audio',{});return {gain:p.gain??1,gate:p.gate?10**((p.gate/2-60)/20):0}}
+// Input volume and sensitivity. With both left alone the microphone is sent untouched.
+export async function shape(stream,always){
+ const {gain,gate}=tuning();if(!always&&gain===1&&!gate)return null
+ let ctx
+ try{
+  ctx=new AudioContext();ctx.resume().catch(()=>{});await ctx.audioWorklet.addModule('/mic.js')
+  if(ctx.state!=='running')await Promise.race([ctx.resume(),new Promise((_,no)=>setTimeout(no,1000))])
+  const node=new AudioWorkletNode(ctx,'mic',{outputChannelCount:[1]}),out=ctx.createMediaStreamDestination(),tune=()=>{for(const [k,v] of Object.entries(tuning()))node.parameters.get(k).value=v}
+  tune();ctx.createMediaStreamSource(stream).connect(node).connect(out);return {stream:out.stream,tune,close:()=>ctx.close().catch(()=>{})}
+ }catch{ctx?.close().catch(()=>{});return null}
+}
+let shaped=null
+const micTrack=()=>(shaped?.stream??voice.mic)?.getAudioTracks()[0]
+export function tuneMic(){if(shaped)shaped.tune();else if(voice.mic&&(tuning().gain!==1||tuning().gate))return openMic()}
 export async function openMic(){
- const at=visit,ask=++asks
- const p=pref.get('audio',{}),clean=p.clean!==false
- const next=await navigator.mediaDevices.getUserMedia({audio:{deviceId:p.input?{ideal:p.input}:undefined,echoCancellation:true,noiseSuppression:clean,autoGainControl:clean,channelCount:1}})
- if(at!==visit||ask!==asks)return release(next)
- const old=voice.mic;voice.mic=next;applyMic();old?.getTracks().forEach(t=>t.stop())
- for(const l of mesh.values())await l.pc.getSenders()[0]?.replaceTrack(next.getAudioTracks()[0])
+ const at=visit,ask=++asks,next=await askMic(),better=at===visit&&ask===asks?await shape(next):null
+ if(at!==visit||ask!==asks){better?.close();return release(next)}
+ const old=voice.mic,worn=shaped;voice.mic=next;shaped=better;applyMic();old?.getTracks().forEach(t=>t.stop())
+ for(const l of mesh.values())await l.pc.getSenders()[0]?.replaceTrack(micTrack())
+ worn?.close()
  if(voice.mic===next)startMeter()
 }
 function startMeter(){
@@ -52,7 +71,7 @@ function startMeter(){
 function level(){if(!meter?.node)return 0;meter.node.getFloatTimeDomainData(meter.data);let s=0;for(const x of meter.data)s+=x*x;return Math.sqrt(s/512)}
 function tick(){
  const now=new Set()
- if(level()>.015&&voice.mic?.getAudioTracks()[0]?.enabled)now.add(voice.self)
+ if(level()>Math.max(.015,tuning().gate)&&voice.mic?.getAudioTracks()[0]?.enabled)now.add(voice.self)
  for(const [peer,l] of mesh)if((l.receiver?.getSynchronizationSources?.()[0]?.audioLevel??0)>.015)now.add(peer)
  if(now.size!==voice.speaking.size||[...now].some(p=>!voice.speaking.has(p))){voice.speaking=now;changed()}
  if(++ticks%12===0)measure()
@@ -79,7 +98,7 @@ function link(peer,sid,caller){
  return l
 }
 async function callPeer(peer){
- const l=link(peer,crypto.randomUUID(),true),track=voice.mic?.getAudioTracks()[0]
+ const l=link(peer,crypto.randomUUID(),true),track=micTrack()
  l.pc.addTransceiver(track??'audio',{direction:'sendrecv'})
  await l.pc.setLocalDescription(tuneVoice(await l.pc.createOffer()))
  signal(peer,{kind:'voice',sid:l.sid,description:l.pc.localDescription})
@@ -88,15 +107,16 @@ const cut=peer=>{const l=mesh.get(peer);if(!l)return;mesh.delete(peer);l.pc.onco
 const candidate=async(l,c)=>{if(l.pc.remoteDescription)await l.pc.addIceCandidate(c).catch(()=>{});else if(l.pending.length<200)l.pending.push(c)}
 const flush=async l=>{for(const c of l.pending.splice(0))await l.pc.addIceCandidate(c).catch(()=>{})}
 export const volume=user=>pref.get('volume',{})[user]??1
+export const setLoud=()=>{for(const p of mesh.keys())applyVolume(p)}
 export function setVolume(user,v){pref.set('volume',{...pref.get('volume',{}),[user]:v});for(const p of mesh.keys())applyVolume(p);changed()}
-function applyVolume(peer){const l=mesh.get(peer);if(l?.audio){l.audio.volume=volume(member(peer)?.user);l.audio.muted=voice.deaf}}
+function applyVolume(peer){const l=mesh.get(peer);if(l?.audio){l.audio.volume=volume(member(peer)?.user)*(pref.get('audio',{}).volume??1);l.audio.muted=voice.deaf}}
 async function onVoice(from,d){
  if(d.candidate){const l=mesh.get(from);if(l?.sid===d.sid)await candidate(l,d.candidate);return}
  if(d.description?.type==='offer'){
   const l=link(from,d.sid,false)
   await l.pc.setRemoteDescription(d.description)
   const t=l.pc.getTransceivers()[0];t.direction='sendrecv'
-  if(voice.mic)await t.sender.replaceTrack(voice.mic.getAudioTracks()[0])
+  if(voice.mic)await t.sender.replaceTrack(micTrack())
   await flush(l);await l.pc.setLocalDescription(tuneVoice(await l.pc.createAnswer()))
   signal(from,{kind:'voice',sid:l.sid,description:l.pc.localDescription})
  }else if(d.description?.type==='answer'){const l=mesh.get(from);if(l?.sid===d.sid&&l.pc.signalingState==='have-local-offer'){await l.pc.setRemoteDescription(d.description);await flush(l)}}
@@ -131,21 +151,20 @@ function quality(q){
  const n=(v,min,max,d)=>Number.isFinite(v)?Math.min(max,Math.max(min,v)):d
  return {width:n(q?.width,16,1920,854),height:n(q?.height,16,1080,480),fps:n(q?.fps,1,60,24),bitrate:n(q?.bitrate,50000,4500000,600000),audio:n(q?.audio,16000,96000,48000),codec:['AV1','H264','H265','VP9','VP8','best'].includes(q?.codec)?q.codec:'auto',hint:['text','motion','detail'].includes(q?.hint)?q.hint:'',adapt:q?.adapt!==false}
 }
-// Best picture: AV1 first, then VP9. Measured for ordinary streams only, so big and 60 fps ones keep the low-power choice.
-const suits=s=>s.codec==='best'&&s.height<=720&&s.fps<=30
 const smooth=async(method,name,s)=>{try{const {width,height,fps:framerate,bitrate}=s,x=await navigator.mediaCapabilities[method]({type:'webrtc',video:{contentType:'video/'+name,width,height,framerate,bitrate}});return x.supported&&x.smooth}catch{return false}}
 function prefer(pc,list,never){try{const t=pc.getTransceivers().find(t=>(t.sender.track??t.receiver.track)?.kind==='video');let codecs=RTCRtpReceiver.getCapabilities('video').codecs.filter(c=>c.mimeType!=='video/'+never);for(const n of list.toReversed())codecs=ordered(codecs,n);t.setCodecPreferences(codecs)}catch{/* The browser keeps its own order. */}}
 // Both codecs were agreed at the start, so changing needs no new connection and does not interrupt the picture.
 async function setCodec(sender,name){
  try{const p=sender.getParameters(),c=p.codecs.find(c=>c.mimeType==='video/'+name);if(!c||p.encodings[0].codec?.mimeType===c.mimeType)return;for(const e of p.encodings)e.codec=c;await sender.setParameters(p)}catch{/* Older browsers stay with the first codec. */}
 }
+// Best picture: AV1 first, then VP9. Measured from 480p24 to 1080p60, where both need clearly less than VP8.
 async function serve(peer,kind,sid,from,pass,only){
  const source=from?{stream:from.stream,settings:from.quality,probe:{get videoWidth(){return from.stats?.width},get videoHeight(){return from.stats?.height}}}:voice[kind];if(!source)return
  const origin=from?.peer,k=key(peer,kind)+(from?':'+origin:'');closeOut(k)
  const pc=new RTCPeerConnection({iceServers:ice}),o={pc,sid,peer,from,source,pass,only,kids:new Set(),pending:[],adapt:null};outs.set(k,o)
  pc.onicecandidate=e=>{if(e.candidate)signal(peer,{kind,sid,origin,candidate:e.candidate,sender:true})}
  pc.onconnectionstatechange=()=>{if(outs.get(k)!==o)return;if(['failed','closed'].includes(pc.connectionState))closeOut(k);else if(pc.connectionState==='connected'&&!from)balance(kind)}
- const s=source.settings,best=suits(s)&&await smooth('encodingInfo','AV1',s);if(outs.get(k)!==o)return
+ const s=source.settings,best=s.codec==='best'&&await smooth('encodingInfo','AV1',s);if(outs.get(k)!==o)return
  if(s.adapt||best)o.adapt=adapter(ladder(best,s.adapt))
  for(const t of source.stream.getTracks()){
   const sender=pc.addTrack(t,source.stream)
@@ -306,13 +325,15 @@ function teardown(){for(const p of [...mesh.keys()])cut(p);for(const k of [...ou
 export function leave(quiet){
  if(!quiet)send('voice:leave',{})
  visit++;voice.channel=0;voice.phase='';voice.self='';voice.upload=voice.sentAt=undefined;teardown();stopStream('screen');stopStream('camera');wanted.clear()
- hooks.event.party?.({party:null,now:Date.now()});voice.mic?.getTracks().forEach(t=>t.stop());voice.mic=null;meter?.close().catch(()=>{});meter=null;clearInterval(loop);globalThis.OpenStreamApp?.call?.(false);voice.speaking=new Set();changed()
+ hooks.event.party?.({party:null,now:Date.now()});voice.mic?.getTracks().forEach(t=>t.stop());voice.mic=null;shaped?.close();shaped=null;meter?.close().catch(()=>{});meter=null;clearInterval(loop);globalThis.OpenStreamApp?.call?.(false);voice.speaking=new Set();changed()
 }
 export function setMuted(on){voice.muted=on;if(!on)voice.deaf=false;pref.set('muted',on);refresh()}
 export function setDeaf(on){voice.deaf=on;refresh()}
 function refresh(){applyMic();for(const p of mesh.keys())applyVolume(p);if(voice.phase==='live')send('voice:state',flags());changed()}
 const talk=on=>e=>{const p=ptt();if(!voice.channel||!p.on||e.code!==p.code||(on&&e.repeat))return;if(/^(INPUT|TEXTAREA)$/.test(e.target.tagName)&&on&&e.key.length===1)return;voice.talking=on;applyMic();changed()}
 addEventListener('keydown',talk(true));addEventListener('keyup',talk(false));addEventListener('blur',()=>{if(voice.talking){voice.talking=false;applyMic()}})
+// The same shortcuts as in Discord.
+addEventListener('keydown',e=>{if(!voice.channel||!(e.ctrlKey||e.metaKey)||!e.shiftKey||e.repeat||!['KeyM','KeyD'].includes(e.code))return;e.preventDefault();if(e.code==='KeyM')setMuted(!voice.muted&&!voice.deaf);else setDeaf(!voice.deaf)})
 addEventListener('pagehide',()=>{if(voice.channel)send('voice:leave',{})})
 function follow(){
  // Cameras play by themselves. Screens start when chosen, and resume after a reconnect.

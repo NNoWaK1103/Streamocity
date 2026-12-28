@@ -38,13 +38,19 @@ export function permissions(db){
   // Without view access nothing else in the channel applies.
   return bits&P.VIEW?bits:0
  })
+ // Whether somebody who just joined, without any role, would see this channel.
+ const newcomer=id=>{
+  const c=db.get("select server_id from channels where id=? and kind in('text','voice') and thread_of is null",id);if(!c?.server_id)return false
+  const r=db.get('select r.perms,o.allow,o.deny from roles r left join channel_overrides o on o.role_id=r.id and o.channel_id=? where r.server_id=? and r.everyone=1',id,c.server_id)
+  return !!(r.perms&P.ADMIN||(r.perms&~(r.deny??0)|(r.allow??0))&P.VIEW)
+ }
  // A timeout leaves reading only. It is checked on every call, so it ends on time whatever is cached.
  const until=(user,server)=>memo(`t${user}:${server}`,()=>db.get('select until from timeouts where server_id=? and user_id=?',server,user)?.until??0)
  const calm=(user,server,bits)=>bits&&bits!==ALL&&until(user,server)>Date.now()?bits&P.VIEW:bits
  const home=channel=>memo('h'+channel,()=>db.get('select server_id from channels where id=?',channel)?.server_id??0)
  const server=(user,id)=>calm(user,id,inServer(user,id)),channel=(user,id)=>{const b=inChannel(user,id),s=b&&home(id);return s?calm(user,s,b):b}
  return {
-  clear:()=>cache.clear(),memo,server,channel,timeout:(user,server)=>{const t=until(user,server);return t>Date.now()?t:0},
+  clear:()=>cache.clear(),memo,server,channel,newcomer,timeout:(user,server)=>{const t=until(user,server);return t>Date.now()?t:0},
   // Highest role position. Owners outrank everyone.
   rank:(user,server)=>db.get('select 1 from servers where id=? and owner_id=?',server,user)?Infinity:Math.max(0,...roleIds(user,server).map(r=>r.position)),
   needServer(user,server,bit){const b=calm(user,server,inServer(user,server));need(inServer(user,server),404,'Server not found');need((b&bit)===bit,403,'You do not have permission to do that');return b},

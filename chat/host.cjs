@@ -3944,6 +3944,12 @@ create trigger messages_fts_edit after update of content on messages when new.se
 `, `
 -- Webhooks used to stay after their creator left the server. This removes the ones already left behind.
 delete from webhooks where not exists(select 1 from channels c join members m on m.server_id=c.server_id where c.id=webhooks.channel_id and m.user_id=webhooks.created_by);
+`, `
+-- An invite can lead straight to one channel.
+alter table invites add column channel_id integer references channels on delete set null;
+`, `
+-- Who may start a conversation with me, and who may ask to be my friend.
+alter table users add column dms integer not null default 1;alter table users add column requests integer not null default 1;
 `];
 function open(path) {
   const db = new import_node_sqlite.DatabaseSync(path);
@@ -4070,6 +4076,12 @@ function permissions(db) {
     bits = bits & ~deny | allow;
     return bits & P.VIEW ? bits : 0;
   });
+  const newcomer = (id) => {
+    const c = db.get("select server_id from channels where id=? and kind in('text','voice') and thread_of is null", id);
+    if (!c?.server_id) return false;
+    const r = db.get("select r.perms,o.allow,o.deny from roles r left join channel_overrides o on o.role_id=r.id and o.channel_id=? where r.server_id=? and r.everyone=1", id, c.server_id);
+    return !!(r.perms & P.ADMIN || (r.perms & ~(r.deny ?? 0) | (r.allow ?? 0)) & P.VIEW);
+  };
   const until = (user, server2) => memo(`t${user}:${server2}`, () => db.get("select until from timeouts where server_id=? and user_id=?", server2, user)?.until ?? 0);
   const calm = (user, server2, bits) => bits && bits !== ALL && until(user, server2) > Date.now() ? bits & P.VIEW : bits;
   const home = (channel2) => memo("h" + channel2, () => db.get("select server_id from channels where id=?", channel2)?.server_id ?? 0);
@@ -4082,6 +4094,7 @@ function permissions(db) {
     memo,
     server,
     channel,
+    newcomer,
     timeout: (user, server2) => {
       const t = until(user, server2);
       return t > Date.now() ? t : 0;
@@ -4501,10 +4514,10 @@ function build({ db, perms, auth: auth2, limits, config }) {
       need(!db.get("select 1 from users where username=?", name), 409, "That username is taken");
       db.run("insert into users(id,username,display,password,color,created) values(?,?,?,?,?,?)", id, name, display, hash, Math.floor(Math.random() * 8), Date.now());
       if (i) join5(id, i);
-      return i?.server_id;
+      return i && { server: i.server_id, channel: i.channel_id ?? void 0 };
     });
-    if (server) joined(server);
-    return { status: 201, token: auth2.issue(id, agent), body: { user: getUser(id), server } };
+    if (server) joined(server.server);
+    return { status: 201, token: auth2.issue(id, agent), body: { user: getUser(id), ...server } };
   }, true);
   route("POST", "/login", async ({ body, ip, agent }) => {
     limits.take("login:" + ip, 20, 300);
@@ -4747,20 +4760,28 @@ function build({ db, perms, auth: auth2, limits, config }) {
     perms.needServer(user, p.server, P.INVITE);
     limits.take("invite:" + user, 20, 3600);
     const code = (0, import_node_crypto2.randomBytes)(9).toString("base64url"), hours = int(body.hours ?? 168, "Expiry", { max: 8760 }), uses = int(body.uses ?? 0, "Uses", { max: 1e3 });
+    let channel = null;
+    if (body.channel !== void 0) {
+      channel = int(body.channel, "Channel");
+      perms.needChannel(user, channel);
+      need(db.get("select 1 from channels where id=? and server_id=?", channel, p.server), 404, "Channel not found");
+      need(perms.newcomer(channel), 400, "New people cannot see this channel. Invite them to the server and give them a role that can");
+    }
     db.run("delete from invites where expires<?", Date.now());
-    db.run("insert into invites(code,server_id,creator_id,expires,max_uses) values(?,?,?,?,?)", code, p.server, user, hours ? Date.now() + hours * 36e5 : null, uses || null);
+    db.run("insert into invites(code,server_id,creator_id,expires,max_uses,channel_id) values(?,?,?,?,?,?)", code, p.server, user, hours ? Date.now() + hours * 36e5 : null, uses || null, channel);
     return { status: 201, body: { code } };
   });
   route("GET", "/invites/:code", ({ p, ip }) => {
     limits.take("peek:" + ip, 30, 60);
     const i = invite(p.code);
-    return { body: db.get("select s.id,s.name,(select count(*) from members where server_id=s.id) members,u.display inviter from servers s,users u where s.id=? and u.id=?", i.server_id, i.creator_id) };
+    const s = db.get("select s.id,s.name,(select count(*) from members where server_id=s.id) members,u.display inviter from servers s,users u where s.id=? and u.id=?", i.server_id, i.creator_id);
+    return { body: i.channel_id && perms.newcomer(i.channel_id) ? { ...s, channel: db.get("select name,kind from channels where id=?", i.channel_id) } : s };
   }, true);
   route("POST", "/invites/:code", ({ user, p }) => {
     limits.take("join:" + user, 20, 600);
     const i = invite(p.code);
     if (db.tx(() => join5(user, i))) joined(i.server_id);
-    return { body: { server: i.server_id } };
+    return { body: { server: i.server_id, channel: i.channel_id && perms.channel(user, i.channel_id) & P.VIEW ? i.channel_id : void 0 } };
   });
   Object.assign(ctx, { snapshot, hydrate, authors, getUser, visibleMessage, message, post, limits, auth: auth2, config, serverChannel, joined });
   ctx.handle = async (method, path, req) => {
@@ -5960,7 +5981,8 @@ function social(ctx) {
       out.users.push(getUser(r.id));
       if (r.kind === "friend" && ctx.gateway.visible(r.id)) out.online.push(r.id);
     }
-    return { relations };
+    const { dms, requests } = db.get("select dms,requests from users where id=?", user);
+    return { relations, privacy: { dms: !!dms, requests: !!requests } };
   });
   const other = (user, id) => {
     need(id !== user && getUser(id), 404, "User not found");
@@ -5979,12 +6001,21 @@ function social(ctx) {
     need(relation(user, id) !== "friend", 400, "You are already friends");
     if (relation(id, user) === "block") return { body: { state: "out" } };
     const match = relation(user, id) === "in";
+    need(match || db.get("select requests from users where id=?", id).requests, 403, "This person does not accept friend requests");
     db.tx(() => {
       relate(user, id, match ? "friend" : "out");
       relate(id, user, match ? "friend" : "in");
     });
     refresh(user, id);
     return { body: { state: match ? "friend" : "out" } };
+  });
+  route("PUT", "/me/privacy", ({ user, body }) => {
+    for (const k of ["dms", "requests"]) if (body[k] !== void 0) {
+      need(typeof body[k] === "boolean", 400, "That setting is not valid");
+      db.run(`update users set ${k}=? where id=?`, +body[k], user);
+    }
+    ctx.gateway.resync([user]);
+    return { body: {} };
   });
   route("PUT", "/friends/:user", ({ user, p }) => {
     need(relation(user, p.user) === "in", 404, "That request is no longer open");
@@ -6022,6 +6053,7 @@ function social(ctx) {
   const reachable = (user, id) => {
     other(user, id);
     need(!blocked(user, id) && (relation(user, id) === "friend" || db.get("select 1 from members a join members b on a.server_id=b.server_id where a.user_id=? and b.user_id=?", user, id)), 403, "You can only message friends and people who share a server with you");
+    need(relation(user, id) === "friend" || db.get("select dms from users where id=?", id).dms, 403, `${getUser(id).display} only accepts messages from friends`);
   };
   route("POST", "/dms", ({ user, body }) => {
     limits.take("dm:" + user, 20, 600);
@@ -6270,7 +6302,7 @@ function social(ctx) {
   });
   route("GET", "/servers/:server/invites", ({ user, p }) => {
     const all = perms.needServer(user, p.server, 0) & P.MANAGE_SERVER;
-    return { body: { invites: db.all("select code,creator_id creator,u.display who,expires,max_uses max,uses from invites join users u on u.id=creator_id where server_id=? and (expires is null or expires>?) and (max_uses is null or uses<max_uses) and (?=1 or creator_id=?)", p.server, Date.now(), all ? 1 : 0, user) } };
+    return { body: { invites: db.all("select code,creator_id creator,u.display who,expires,max_uses max,uses,channel_id channel from invites join users u on u.id=creator_id where server_id=? and (expires is null or expires>?) and (max_uses is null or uses<max_uses) and (?=1 or creator_id=?)", p.server, Date.now(), all ? 1 : 0, user) } };
   });
   route("DELETE", "/servers/:server/invites/:code", ({ user, p }) => {
     const all = perms.needServer(user, p.server, 0) & P.MANAGE_SERVER;

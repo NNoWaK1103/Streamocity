@@ -59,7 +59,7 @@ export async function boot(){
  }
 }
 // Returns true when the account also wants a code from an app.
-export async function signIn(path,body){const r=await call('POST',path,body);if(r.code)return true;retry=0;connect()}
+export async function signIn(path,body){const r=await call('POST',path,body);if(r.code)return true;arrive(r);retry=0;connect()}
 // Signing out hides everything at once, but counts only when the server confirms it. Until then this browser
 // still holds a working session, so the wish is remembered and a reload does not open the account again.
 let ending
@@ -100,9 +100,9 @@ function snapshot(d,fresh){
  }else if(fresh)load(state.channel)
 }
 const events={
- ready(d){retry=0;state.connected=true;snapshot(d,true);hooks.reconnect?.();resend()},
+ ready(d){retry=0;state.connected=true;snapshot(d,true);settle();hooks.reconnect?.();resend()},
  beat(d){every=d},
- sync(d){snapshot(d,false)},
+ sync(d){snapshot(d,false);settle()},
  message({message:m,user,mentions,nonce}){
   state.users.set(user.id,user)
   const c=state.channels.get(m.channel);if(!c)return
@@ -157,6 +157,13 @@ function receive(type,data){
 }
 
 // --- Navigation and history
+// After joining, the server appears only with the next update, which may come before or after the answer.
+let arriving=null
+export function arrive(r){if(r.server){arriving=r;settle()}}
+function settle(){
+ const r=arriving;if(!r||state.phase!=='app'||!state.servers.some(s=>s.id===r.server))return
+ arriving=null;if(state.channels.has(r.channel))open(r.channel);else openServer(r.server)
+}
 export function openServer(id){
  state.server=id;state.reply=null;state.editing=0
  const mine=[...state.channels.values()].filter(c=>id?c.server===id&&c.kind==='text'&&!c.thread:!c.server)

@@ -3,7 +3,7 @@ import {attempt,call,open} from './api.js'
 import {state,set,useStore,hooks,toast,changed} from './store.js'
 import {Avatar,Field,Form,Icon,IconButton,Modal,confirmModal,nameOf} from './ui.jsx'
 import {P,can,channelTitle,server,unread} from './model.js'
-import {AddServer,channelTabs,serverTabs} from './dialogs.jsx'
+import {AddServer,channelTabs,serverTabs,userTabs} from './dialogs.jsx'
 import {full} from './format.jsx'
 import {slots} from './slots.js'
 state.relations=new Map()
@@ -69,7 +69,7 @@ function Roles({sid}){
 }
 function useLoad(path){const [d,setD]=useState(null),load=()=>call('GET',path).then(setD,e=>toast(e.message));useEffect(()=>{load()},[path]);return [d,load]}
 function Bans({sid}){const [d,load]=useLoad(`/servers/${sid}/bans`);return !d?<p class="dim">Loading…</p>:!d.bans.length?<p class="dim">Nobody is banned.</p>:<ul class="rows">{d.bans.map(b=><li key={b.id}><span><b>{b.display}</b> <small>@{b.username} {b.reason&&'· '+b.reason}</small></span><button type="button" onClick={async()=>{await attempt('DELETE',`/servers/${sid}/bans/${b.id}`);load()}}>Unban</button></li>)}</ul>}
-function Invites({sid}){const [d,load]=useLoad(`/servers/${sid}/invites`);return !d?<p class="dim">Loading…</p>:!d.invites.length?<p class="dim">No active invites.</p>:<ul class="rows">{d.invites.map(i=><li key={i.code}><span><b>{i.code}</b> <small>by {i.who} · used {i.uses}{i.max?` of ${i.max}`:''} · {i.expires?'expires '+full(i.expires):'never expires'}</small></span><button type="button" onClick={async()=>{await attempt('DELETE',`/servers/${sid}/invites/${i.code}`);load()}}>Cancel</button></li>)}</ul>}
+function Invites({sid}){const [d,load]=useLoad(`/servers/${sid}/invites`);return !d?<p class="dim">Loading…</p>:!d.invites.length?<p class="dim">No active invites.</p>:<ul class="rows">{d.invites.map(i=><li key={i.code}><span><b>{i.code}</b> <small>{i.channel&&state.channels.has(i.channel)?`opens ${state.channels.get(i.channel).name} · `:''}by {i.who} · used {i.uses}{i.max?` of ${i.max}`:''} · {i.expires?'expires '+full(i.expires):'never expires'}</small></span><button type="button" onClick={async()=>{await attempt('DELETE',`/servers/${sid}/invites/${i.code}`);load()}}>Cancel</button></li>)}</ul>}
 function Audit({sid}){const [d]=useLoad(`/servers/${sid}/audit`);return !d?<p class="dim">Loading…</p>:!d.entries.length?<p class="dim">Role and moderation changes appear here.</p>:<ul class="rows">{d.entries.map((e,i)=><li key={i}><span><b>{e.who}</b> {e.action} <b>{e.detail}</b></span><time>{full(e.time)}</time></li>)}</ul>}
 serverTabs.push({name:'Invites',Body:Invites},{name:'Roles',Body:Roles,when:s=>can(s,P.MANAGE_ROLES)},{name:'Bans',Body:Bans,when:s=>can(s,P.BAN)},{name:'Activity',Body:Audit,when:s=>can(s,P.MANAGE_SERVER)})
 function Overrides({c}){
@@ -81,4 +81,11 @@ function Overrides({c}){
  return <><p class="dim">These replace the server-wide setting in this channel only. Categories do not pass permissions to their channels.</p><label class="field"><span>Role</span><select value={role} onChange={e=>setRole(+e.currentTarget.value)}>{x.roles.map(r=><option key={r.id} value={r.id}>{r.everyone?'Everyone':r.name}</option>)}</select></label>
   <ul class="rows">{inChannel.map(([b,n])=><li key={b}><span>{n}</span><select aria-label={n} disabled={!can(x,b)} value={o.allow&b?'allow':o.deny&b?'deny':''} onChange={e=>change(b,e.currentTarget.value)}><option value="">Same as server</option><option value="allow">Allow</option><option value="deny">Deny</option></select></li>)}</ul></>
 }
+// --- Who may reach me. The server enforces it, so it covers every device.
+hooks.sync.push(d=>{state.privacy=d?.privacy})
+userTabs.push({name:'Privacy',Body(){
+ const p=useStore().privacy??{},put=x=>attempt('PUT','/me/privacy',x)
+ return <div class="stack"><label class="check"><input type="checkbox" checked={p.dms} onChange={e=>put({dms:e.currentTarget.checked})}/> People from my servers can message me</label><small>When off, only friends can start a conversation or add you to a group. Conversations you already have stay open. Block someone to stop those.</small>
+  <label class="check"><input type="checkbox" checked={p.requests} onChange={e=>put({requests:e.currentTarget.checked})}/> People can send me friend requests</label></div>
+}})
 channelTabs.push({name:'Permissions',Body:Overrides,when:c=>can(server(c.server),P.MANAGE_ROLES)})
