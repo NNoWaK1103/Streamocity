@@ -6,7 +6,7 @@ import {P,can,channelTitle} from './model.js'
 import {Avatar,Form,Icon,IconButton,Modal,nameOf} from './ui.jsx'
 import {Party,PartyButton} from './party.jsx'
 import {userTabs} from './dialogs.jsx'
-import {voice,presets,join,leave,setMuted,setDeaf,shareScreen,shareCamera,stopStream,watch,unwatch,viewers,volume,setVolume,setBuffer,helps,setHelps,passing,picture,ptt,openMic} from './voice.js'
+import {voice,presets,join,leave,setMuted,setDeaf,shareScreen,shareCamera,stopStream,watch,unwatch,viewers,volume,setVolume,setBuffer,helps,setHelps,passing,picture,ptt,openMic,askMic,shape,tuneMic,setLoud,loudness} from './voice.js'
 import {renderer} from '../../renderer.js'
 const canShare=()=>!!navigator.mediaDevices?.getDisplayMedia
 function Controls({c}){
@@ -119,16 +119,40 @@ export function Ringing(){
  return <div class="ringing" role="alertdialog" aria-label="Incoming call"><Avatar id={(voice.members.get(id)??[])[0]?.user}/><div><b>{channelTitle(c)}</b><small>Incoming call</small></div><button type="button" class="primary" onClick={()=>{stop();slots.openVoice(c)}}>Join</button><button type="button" onClick={stop}>Dismiss</button></div>
 }
 // --- Settings
+function MicTest({gate,gain,device,clean}){
+ const [on,setOn]=useState(false),bar=useRef(),mine=useRef()
+ useEffect(()=>{mine.current?.tune()},[gate,gain])
+ useEffect(()=>{
+  if(!on)return
+  let over=false,frame,ctx,raw;const audio=new Audio()
+  ;(async()=>{
+   raw=await askMic();if(over)return raw.getTracks().forEach(t=>t.stop())
+   const s=await shape(raw,true);if(over)return s?.close();mine.current=s
+   audio.srcObject=s?.stream??raw;const out=pref.get('audio',{}).output;if(out)await audio.setSinkId?.(out).catch(()=>{});if(over)return;audio.play().catch(()=>{})
+   ctx=new AudioContext();const a=ctx.createAnalyser(),data=new Float32Array(1024);a.fftSize=1024;ctx.createMediaStreamSource(raw).connect(a)
+   const draw=()=>{a.getFloatTimeDomainData(data);let n=0;for(const x of data)n+=x*x;if(bar.current)bar.current.value=loudness(Math.sqrt(n/1024));frame=requestAnimationFrame(draw)};draw()
+  })().catch(()=>{if(!over){toast('Microphone unavailable or blocked');setOn(false)}})
+  return ()=>{over=true;cancelAnimationFrame(frame);audio.srcObject=null;raw?.getTracks().forEach(t=>t.stop());mine.current?.close();mine.current=null;ctx?.close().catch(()=>{})}
+ },[on,device,clean])
+ return <div class="mic-test"><button type="button" aria-pressed={on} onClick={()=>setOn(!on)}>{on?'Stop test':'Test microphone'}</button><div class="level"><meter ref={bar} min="0" max="100" value="0" aria-label="Microphone level"/>{!!gate&&<i style={{left:gate+'%'}}/>}</div><small>{on?'You hear what others would hear. Use headphones to avoid an echo.':'Hear yourself the way others do.'}</small></div>
+}
 function VoiceTab(){
  const [p,setP]=useState(pref.get('audio',{})),[list,setList]=useState([]),[key,setKey]=useState(ptt()),[wait,setWait]=useState(false)
  useEffect(()=>{navigator.mediaDevices?.enumerateDevices().then(setList).catch(()=>{})},[])
  const save=patch=>{const n={...p,...patch};setP(n);pref.set('audio',n);if(voice.channel&&!('camera' in patch))openMic().catch(()=>toast('Could not switch microphone'))}
  const Pick=({kind,name,label})=>{const own=list.filter(d=>d.kind===kind&&d.deviceId);return <label class="field"><span>{label}</span><select value={p[name]??''} onChange={e=>save({[name]:e.currentTarget.value})}><option value="">System default</option>{own.map((d,i)=><option key={d.deviceId} value={d.deviceId}>{d.label||`${label} ${i+1}`}</option>)}</select></label>}
  const savePtt=n=>{setKey(n);pref.set('ptt',n);setMuted(voice.muted)}
- return <div class="stack">{Pick({kind:'audioinput',name:'input',label:'Microphone'})}{Pick({kind:'audiooutput',name:'output',label:'Speakers'})}{Pick({kind:'videoinput',name:'camera',label:'Camera'})}<p class="dim">Names appear after you allow the microphone. New speakers and cameras apply the next time you join.</p>
+ // Moving a slider only changes numbers. The microphone is opened again at most once, when the slider rests.
+ const rest=useRef()
+ const slide=patch=>{const n={...p,...patch};setP(n);pref.set('audio',n);setLoud();clearTimeout(rest.current);rest.current=setTimeout(()=>Promise.resolve(tuneMic()).catch(()=>toast('Could not switch microphone')),120)}
+ return <div class="stack">{Pick({kind:'audioinput',name:'input',label:'Microphone'})}
+  <label class="field"><span>Microphone volume</span><input type="range" min="0" max="2" step="0.05" value={p.gain??1} onInput={e=>slide({gain:+e.currentTarget.value})}/><small>{Math.round((p.gain??1)*100)}%</small></label>
+  <label class="field"><span>Input sensitivity</span><input type="range" min="0" max="100" step="1" value={p.gate??0} onInput={e=>slide({gate:+e.currentTarget.value})}/><small>{p.gate?'Quieter sounds than this are not sent. Test it below: your voice should pass the mark.':'Everything is sent. Move right to cut off keyboard and room noise.'}</small></label>
+  <MicTest gate={p.gate??0} gain={p.gain} device={p.input} clean={p.clean}/>
+  {Pick({kind:'audiooutput',name:'output',label:'Speakers'})}<label class="field"><span>Volume of voices</span><input type="range" min="0" max="1" step="0.05" value={p.volume??1} onInput={e=>slide({volume:+e.currentTarget.value})}/><small>{Math.round((p.volume??1)*100)}%</small></label>{Pick({kind:'videoinput',name:'camera',label:'Camera'})}<p class="dim">Names appear after you allow the microphone. New speakers and cameras apply the next time you join.</p>
   <label class="check"><input type="checkbox" checked={p.clean!==false} onChange={e=>save({clean:e.currentTarget.checked})}/> Reduce background noise</label>
   <label class="check"><input type="checkbox" checked={key.on} onChange={e=>savePtt({...key,on:e.currentTarget.checked})}/> Push to talk</label>
   {key.on&&<button type="button" onClick={()=>setWait(true)} onKeyDown={e=>{if(wait){e.preventDefault();e.stopPropagation();setWait(false);if(e.key!=='Escape')savePtt({...key,code:e.code})}}}>{wait?'Press a key…':`Key: ${key.code}`}</button>}
-  {key.on&&<p class="dim">Works while this window is focused.</p>}</div>
+  {key.on&&<p class="dim">Works while this window is focused.</p>}<p class="dim">In a call, Ctrl+Shift+M mutes and Ctrl+Shift+D deafens.</p></div>
 }
 userTabs.push({name:'Voice',Body:VoiceTab})

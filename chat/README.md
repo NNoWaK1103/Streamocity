@@ -109,6 +109,14 @@ What it does not do:
 ## Events and forwarding
 **Events** at the top of a server's channel list plans something for a date, optionally in a voice channel. People who say they are going get a reminder when it starts. Events in a channel someone cannot see are hidden from them. **Forward** copies a message's text to another chat with the writer's name. It does not notify anyone it mentions, and leaves attachments behind. Copies into a private conversation do not name the writer, and nothing can be forwarded out of one into a server channel.
 
+## Settings
+- **Voice:** microphone volume, input sensitivity, a microphone test and the volume of voices. With microphone volume at 100% and sensitivity at 0, your microphone is sent untouched. In a call, Ctrl+Shift+M mutes and Ctrl+Shift+D deafens.
+- **Appearance:** theme, text size, compact messages, 12 or 24-hour clock and reduced motion.
+- **Privacy:** choose whether people from your servers can start a conversation with you, and whether anyone can send you friend requests. Conversations you already have stay open. Block someone to stop those.
+- **Notifications:** a sound when someone joins or leaves your call can be turned off.
+
+Privacy follows your account. The other settings belong to each device.
+
 ## Account security
 **Settings > Security** lists every signed-in device and can sign them out. **Two-step sign-in** asks for a code from an authenticator app as well as the password, and gives eight one-time recovery codes. If someone loses both, whoever runs the server can use `node chat/host.cjs reset-password NAME`, which also turns it off. App keys are stored in the server's database, so keep that file and its backups private.
 

@@ -12,7 +12,8 @@ export function social(ctx){
  ctx.extend.push((user,out)=>{
   const relations=db.all('select other_id id,kind from relations where user_id=?',user),known=new Set(out.users.map(u=>u.id))
   for(const r of relations)if(!known.has(r.id)){out.users.push(getUser(r.id));if(r.kind==='friend'&&ctx.gateway.visible(r.id))out.online.push(r.id)}
-  return {relations}
+  const {dms,requests}=db.get('select dms,requests from users where id=?',user)
+  return {relations,privacy:{dms:!!dms,requests:!!requests}}
  })
  const other=(user,id)=>{need(id!==user&&getUser(id),404,'User not found');return id}
  const refresh=(...ids)=>{perms.clear();ctx.gateway.resync(ids)}
@@ -25,9 +26,13 @@ export function social(ctx){
   need(relation(user,id)!=='friend',400,'You are already friends')
   // A blocked sender is not told about the block.
   if(relation(id,user)==='block')return {body:{state:'out'}}
-  const match=relation(user,id)==='in'
+  const match=relation(user,id)==='in';need(match||db.get('select requests from users where id=?',id).requests,403,'This person does not accept friend requests')
   db.tx(()=>{relate(user,id,match?'friend':'out');relate(id,user,match?'friend':'in')})
   refresh(user,id);return {body:{state:match?'friend':'out'}}
+ })
+ route('PUT','/me/privacy',({user,body})=>{
+  for(const k of ['dms','requests'])if(body[k]!==undefined){need(typeof body[k]==='boolean',400,'That setting is not valid');db.run(`update users set ${k}=? where id=?`,+body[k],user)}
+  ctx.gateway.resync([user]);return {body:{}}
  })
  route('PUT','/friends/:user',({user,p})=>{
   need(relation(user,p.user)==='in',404,'That request is no longer open')
@@ -44,6 +49,7 @@ export function social(ctx){
  const reachable=(user,id)=>{
   other(user,id)
   need(!blocked(user,id)&&(relation(user,id)==='friend'||db.get('select 1 from members a join members b on a.server_id=b.server_id where a.user_id=? and b.user_id=?',user,id)),403,'You can only message friends and people who share a server with you')
+  need(relation(user,id)==='friend'||db.get('select dms from users where id=?',id).dms,403,`${getUser(id).display} only accepts messages from friends`)
  }
  route('POST','/dms',({user,body})=>{
   limits.take('dm:'+user,20,600)

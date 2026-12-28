@@ -2,13 +2,13 @@ import {useEffect,useState} from 'preact/hooks'
 import {arrive,call,openServer,open} from './api.js'
 import {slots} from './slots.js'
 import {openAll} from './secret.js'
-import {state,set,toast,pref} from './store.js'
+import {changed,state,set,toast,pref} from './store.js'
 import {Avatar,Field,Form,Modal,confirmModal,copy,nameOf} from './ui.jsx'
 import {parseInvite} from './auth.jsx'
 import {P,can,server} from './model.js'
 import {jumpTo} from './messages.jsx'
 import {PictureButton} from './files.jsx'
-import {when} from './format.jsx'
+import {setClock,when} from './format.jsx'
 const close=()=>set({modal:null})
 // A sync may arrive before or after the response, so wait for either order.
 const once=(ready,then,tries=40)=>ready()?then():tries&&setTimeout(()=>once(ready,then,tries-1),50)
@@ -50,13 +50,23 @@ export function ServerSettings({sid}){
  const s=server(sid);if(!s)return null
  return <Tabs title={s.name} sid={sid} tabs={[{name:'Overview',Body:ServerOverview},...serverTabs.filter(t=>!t.when||t.when(s))]}/>
 }
-export function applyTheme(t=pref.get('theme','auto')){document.documentElement.dataset.theme=t}
+export function applyTheme(){
+ const root=document.documentElement;root.dataset.theme=pref.get('theme','auto');root.dataset.density=pref.get('density','cozy');root.toggleAttribute('data-calm',pref.get('calm',false));root.style.setProperty('--size',pref.get('size',1))
+}
 const Profile=()=>{const u=state.users.get(state.me),[color,setColor]=useState(u.color);return <>
  <div class="profile"><Avatar id={state.me} size="large"/><PictureButton path="/me/avatar" label="Change picture"/></div><Form label="Save" submit={async f=>{await call('PATCH','/me',{display:f.display,bio:f.bio,color});toast('Saved','good')}}><Field label="Display name" name="display" defaultValue={u.display} required maxlength="32"/><Field label="About you" name="bio" area defaultValue={u.bio} maxlength="300"/>
  <fieldset class="swatches"><legend>Avatar color</legend>{Array.from({length:8},(_,i)=><button type="button" key={i} class={'c'+i} aria-label={'Color '+(i+1)} aria-pressed={i===color} onClick={()=>setColor(i)}/>)}</fieldset></Form></>}
 const Account=()=><><p>Signed in as <b>@{state.users.get(state.me)?.username}</b></p><Form label="Change password" submit={async f=>{const r=await call('POST','/me/password',f);toast(r.signedOut?`Password changed. ${r.signedOut} other ${r.signedOut===1?'device was':'devices were'} signed out.`:'Password changed','good')}}><Field label="Current password" name="current" type="password" required autocomplete="current-password"/><Field label="New password" name="password" type="password" required minlength="10" autocomplete="new-password" hint="At least 10 characters. Other devices are signed out."/></Form><hr/><div class="buttons"><button type="button" onClick={()=>slots.signOut()}>Sign out</button><button type="button" class="danger" onClick={()=>set({modal:DeleteAccount})}>Delete account…</button></div></>
 const DeleteAccount=()=><Modal title="Delete your account?"><Form label="Delete my account" danger submit={async f=>{await call('DELETE','/me',f);location.reload()}}><p>Your name, picture, friends and memberships are removed. Messages you sent stay, shown as from a deleted user. This cannot be undone.</p><Field label="Password" name="password" type="password" required autocomplete="current-password"/></Form></Modal>
-const Look=()=>{const [t,setT]=useState(pref.get('theme','auto'));return <fieldset class="choice"><legend>Theme</legend>{[['auto','Match system'],['dark','Dark'],['light','Light']].map(([v,n])=><label key={v}><input type="radio" name="theme" checked={t===v} onChange={()=>{setT(v);pref.set('theme',v);applyTheme(v)}}/> {n}</label>)}</fieldset>}
+function Look(){
+ const [,again]=useState(0),put=(k,v)=>{pref.set(k,v);applyTheme();setClock();changed();again(n=>n+1)}
+ const Pick=({name,legend,or,options})=><fieldset class="choice"><legend>{legend}</legend>{options.map(([v,n])=><label key={v}><input type="radio" name={name} checked={pref.get(name,or)===v} onChange={()=>put(name,v)}/> {n}</label>)}</fieldset>
+ return <div class="stack">{Pick({name:'theme',legend:'Theme',or:'auto',options:[['auto','Match system'],['dark','Dark'],['light','Light']]})}
+  {Pick({name:'size',legend:'Text size',or:1,options:[[.9,'Small'],[1,'Normal'],[1.15,'Large'],[1.3,'Very large']]})}
+  {Pick({name:'density',legend:'Messages',or:'cozy',options:[['cozy','Roomy'],['compact','Compact']]})}
+  {Pick({name:'clock',legend:'Clock',or:'',options:[['','Match system'],['h12','12-hour'],['h23','24-hour']]})}
+  <label class="check"><input type="checkbox" checked={pref.get('calm',false)} onChange={e=>put('calm',e.currentTarget.checked)}/> Reduce motion</label></div>
+}
 export const UserSettings=()=><Tabs title="Settings" tabs={[{name:'Profile',Body:Profile},{name:'Account',Body:Account},{name:'Appearance',Body:Look},...userTabs]}/>
 export function Pins({channel}){
  const [list,setList]=useState(null)

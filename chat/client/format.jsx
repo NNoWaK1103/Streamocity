@@ -1,5 +1,5 @@
 import {useState} from 'preact/hooks'
-import {state} from './store.js'
+import {pref,state} from './store.js'
 import {channelTitle,emojisHere,nameOf,serverChannels} from './model.js'
 // Builds elements directly. Message text never becomes HTML.
 const rules=[
@@ -65,7 +65,10 @@ export function Rich({text}){
   flush();return out
  })}</div>
 }
-const clock=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit'}),date=new Intl.DateTimeFormat(undefined,{dateStyle:'long'}),both=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'})
+export const hours=()=>{const h=pref.get('clock','');return ['h12','h23'].includes(h)?{hourCycle:h}:{}}
+const date=new Intl.DateTimeFormat(undefined,{dateStyle:'long'});let clock,both
+export function setClock(){clock=new Intl.DateTimeFormat(undefined,{hour:'numeric',minute:'2-digit',...hours()});both=new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short',...hours()});state.clock=pref.get('clock','')}
+setClock()
 export const time=t=>clock.format(t),day=t=>date.format(t),full=t=>both.format(t)
 export function when(t){
  const d=new Date(t),now=new Date(),yesterday=new Date(now);yesterday.setDate(now.getDate()-1)

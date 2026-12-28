@@ -3,7 +3,7 @@ import {attempt,call,open} from './api.js'
 import {state,set,useStore,hooks,toast,changed} from './store.js'
 import {Avatar,Field,Form,Icon,IconButton,Modal,confirmModal,nameOf} from './ui.jsx'
 import {P,can,channelTitle,server,unread} from './model.js'
-import {AddServer,channelTabs,serverTabs} from './dialogs.jsx'
+import {AddServer,channelTabs,serverTabs,userTabs} from './dialogs.jsx'
 import {full} from './format.jsx'
 import {slots} from './slots.js'
 state.relations=new Map()
@@ -81,4 +81,11 @@ function Overrides({c}){
  return <><p class="dim">These replace the server-wide setting in this channel only. Categories do not pass permissions to their channels.</p><label class="field"><span>Role</span><select value={role} onChange={e=>setRole(+e.currentTarget.value)}>{x.roles.map(r=><option key={r.id} value={r.id}>{r.everyone?'Everyone':r.name}</option>)}</select></label>
   <ul class="rows">{inChannel.map(([b,n])=><li key={b}><span>{n}</span><select aria-label={n} disabled={!can(x,b)} value={o.allow&b?'allow':o.deny&b?'deny':''} onChange={e=>change(b,e.currentTarget.value)}><option value="">Same as server</option><option value="allow">Allow</option><option value="deny">Deny</option></select></li>)}</ul></>
 }
+// --- Who may reach me. The server enforces it, so it covers every device.
+hooks.sync.push(d=>{state.privacy=d?.privacy})
+userTabs.push({name:'Privacy',Body(){
+ const p=useStore().privacy??{},put=x=>attempt('PUT','/me/privacy',x)
+ return <div class="stack"><label class="check"><input type="checkbox" checked={p.dms} onChange={e=>put({dms:e.currentTarget.checked})}/> People from my servers can message me</label><small>When off, only friends can start a conversation or add you to a group. Conversations you already have stay open. Block someone to stop those.</small>
+  <label class="check"><input type="checkbox" checked={p.requests} onChange={e=>put({requests:e.currentTarget.checked})}/> People can send me friend requests</label></div>
+}})
 channelTabs.push({name:'Permissions',Body:Overrides,when:c=>can(server(c.server),P.MANAGE_ROLES)})

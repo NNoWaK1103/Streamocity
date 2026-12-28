@@ -3947,6 +3947,9 @@ delete from webhooks where not exists(select 1 from channels c join members m on
 `, `
 -- An invite can lead straight to one channel.
 alter table invites add column channel_id integer references channels on delete set null;
+`, `
+-- Who may start a conversation with me, and who may ask to be my friend.
+alter table users add column dms integer not null default 1;alter table users add column requests integer not null default 1;
 `];
 function open(path) {
   const db = new import_node_sqlite.DatabaseSync(path);
@@ -5978,7 +5981,8 @@ function social(ctx) {
       out.users.push(getUser(r.id));
       if (r.kind === "friend" && ctx.gateway.visible(r.id)) out.online.push(r.id);
     }
-    return { relations };
+    const { dms, requests } = db.get("select dms,requests from users where id=?", user);
+    return { relations, privacy: { dms: !!dms, requests: !!requests } };
   });
   const other = (user, id) => {
     need(id !== user && getUser(id), 404, "User not found");
@@ -5997,12 +6001,21 @@ function social(ctx) {
     need(relation(user, id) !== "friend", 400, "You are already friends");
     if (relation(id, user) === "block") return { body: { state: "out" } };
     const match = relation(user, id) === "in";
+    need(match || db.get("select requests from users where id=?", id).requests, 403, "This person does not accept friend requests");
     db.tx(() => {
       relate(user, id, match ? "friend" : "out");
       relate(id, user, match ? "friend" : "in");
     });
     refresh(user, id);
     return { body: { state: match ? "friend" : "out" } };
+  });
+  route("PUT", "/me/privacy", ({ user, body }) => {
+    for (const k of ["dms", "requests"]) if (body[k] !== void 0) {
+      need(typeof body[k] === "boolean", 400, "That setting is not valid");
+      db.run(`update users set ${k}=? where id=?`, +body[k], user);
+    }
+    ctx.gateway.resync([user]);
+    return { body: {} };
   });
   route("PUT", "/friends/:user", ({ user, p }) => {
     need(relation(user, p.user) === "in", 404, "That request is no longer open");
@@ -6040,6 +6053,7 @@ function social(ctx) {
   const reachable = (user, id) => {
     other(user, id);
     need(!blocked(user, id) && (relation(user, id) === "friend" || db.get("select 1 from members a join members b on a.server_id=b.server_id where a.user_id=? and b.user_id=?", user, id)), 403, "You can only message friends and people who share a server with you");
+    need(relation(user, id) === "friend" || db.get("select dms from users where id=?", id).dms, 403, `${getUser(id).display} only accepts messages from friends`);
   };
   route("POST", "/dms", ({ user, body }) => {
     limits.take("dm:" + user, 20, 600);

@@ -5,6 +5,8 @@ import {serverTabs,userTabs} from './dialogs.jsx'
 import {slots} from './slots.js'
 import {Form,IconButton,Modal,nameOf} from './ui.jsx'
 import {channelTitle,levelOf,muted} from './model.js'
+import {hours} from './format.jsx'
+import {voice} from './voice.js'
 // Sounds and desktop pop-ups belong to a device. What to be told about follows the account.
 const settings=()=>({desktop:false,sound:true,...pref.get('notify',{})})
 let audio
@@ -29,8 +31,14 @@ hooks.message.push((m,c,mentioned)=>{
  show(c.server?`${nameOf(m.author,c.server)} in #${c.name}`:nameOf(m.author),(m.content||(m.lock||m.bad?'New message':'Sent a file')).replace(/\|\|[^]*?\|\|/g,'[spoiler]').slice(0,180),c.id)
 })
 hooks.ring=[(c,user)=>{if(state.status==='dnd'||muted(c)||state.relations?.get(user)==='block')return;if(settings().sound)chime([523,659,784,659,784]);show(nameOf(user),'Incoming call',c.id)}]
+// People coming and going in my call. Somebody who only reconnects makes no sound.
+hooks.voice.push((d,before)=>{
+ if(d.channel!==voice.channel||voice.phase!=='live'||voice.deaf||settings().joins===false)return
+ const was=new Set(before.map(m=>m.user)),now=new Set(d.members.map(m=>m.user)),other=(a,b)=>[...a].some(u=>u!==state.me&&!b.has(u))
+ if(other(now,was))chime([523,659]);else if(other(was,now))chime([523,392])
+})
 export const alertUser=(title,body,channel)=>{if(state.status==='dnd')return;if(settings().sound)chime([523,659,784]);show(title,body,channel)}
-const until=t=>new Date(t).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit'})
+const until=t=>new Date(t).toLocaleString([],{weekday:'short',hour:'numeric',minute:'2-digit',...hours()})
 function Choice({scope,channel,done}){
  const s=useStore(),n=s.notify[scope],on=n&&(!n.until||n.until>Date.now())?n:undefined,[level,setLevel]=useState(on?.level??'default')
  const options=[['default',channel?.server?'Same as the server':channel?'Every message':'Same as my account'],...(channel&&!channel.server?[]:[['all','Every message'],['mentions','Only mentions']]),['none','Nothing']]
@@ -70,6 +78,6 @@ function Tab(){
   try{if(on){if(await Notification.requestPermission()!=='granted')return toast('Notifications are blocked in your browser settings');await subscribe()}else await unsubscribe();save({push:on})}
   catch(e){toast(e.name==='AbortError'||e.name==='NotAllowedError'?'This browser could not reach its push service':e.message)}
  }
- return <div class="stack"><p class="dim">You are notified about mentions, direct messages and calls.</p><label class="check"><input type="checkbox" checked={s.desktop} onChange={e=>desktop(e.currentTarget.checked)}/> {phone?'Phone notifications':'Desktop notifications'}</label>{phone&&<small class="dim">While the app is closed, Android checks your server about every 15 minutes. It may wait longer to save battery.</small>}{canPush()&&<label class="check"><input type="checkbox" checked={!!s.push} onChange={e=>away(e.currentTarget.checked)}/> Notify this device when the app is closed</label>}<label class="check"><input type="checkbox" checked={s.sound} onChange={e=>{save({sound:e.currentTarget.checked});if(e.currentTarget.checked)chime()}}/> Sounds</label><label class="check"><input type="checkbox" checked={every} onChange={e=>attempt('PUT','/notify/0',{level:e.currentTarget.checked?'all':'default'})}/> Also notify me about every server message</label><p class="dim">Each server and channel can have its own choice. Those choices follow your account. Sounds and desktop notifications are set on each device.</p></div>
+ return <div class="stack"><p class="dim">You are notified about mentions, direct messages and calls.</p><label class="check"><input type="checkbox" checked={s.desktop} onChange={e=>desktop(e.currentTarget.checked)}/> {phone?'Phone notifications':'Desktop notifications'}</label>{phone&&<small class="dim">While the app is closed, Android checks your server about every 15 minutes. It may wait longer to save battery.</small>}{canPush()&&<label class="check"><input type="checkbox" checked={!!s.push} onChange={e=>away(e.currentTarget.checked)}/> Notify this device when the app is closed</label>}<label class="check"><input type="checkbox" checked={s.sound} onChange={e=>{save({sound:e.currentTarget.checked});if(e.currentTarget.checked)chime()}}/> Sounds</label><label class="check"><input type="checkbox" checked={s.joins!==false} onChange={e=>save({joins:e.currentTarget.checked})}/> Sound when someone joins or leaves my call</label><label class="check"><input type="checkbox" checked={every} onChange={e=>attempt('PUT','/notify/0',{level:e.currentTarget.checked?'all':'default'})}/> Also notify me about every server message</label><p class="dim">Each server and channel can have its own choice. Those choices follow your account. Sounds and desktop notifications are set on each device.</p></div>
 }
 userTabs.push({name:'Notifications',Body:Tab})

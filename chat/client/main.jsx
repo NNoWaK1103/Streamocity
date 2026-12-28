@@ -63,7 +63,7 @@ function Main(){
  if(!c)return <main class="chat"><header class="top">{menu}</header>{!s.server&&slots.home?<slots.home/>:<div class="empty"><h1>{s.servers.length?'Pick a channel':'Start your first server'}</h1><p class="dim">{s.servers.length?'Choose one from the list to start talking.':'Create a place for your friends, or join one with an invite.'}</p>{!s.servers.length&&<button type="button" class="primary" onClick={()=>modal(AddServer)}>Add a server</button>}</div>}</main>
  return <main class="chat"><header class="top">{menu}{c.thread?<IconButton icon="reply" label={`Back to #${s.channels.get(c.parent)?.name}`} onClick={()=>open(c.parent)}/>:<Icon name={c.server?c.kind==='voice'?'voice':'hash':'chat'}/>}<h1>{channelTitle(c)}</h1>{c.topic&&<p title={c.topic}>{c.topic}</p>}<span class="tools">{slots.header.map((X,i)=><X key={i} c={c}/>)}<IconButton icon="pin" label="Pinned messages" onClick={()=>modal(Pins,{channel:c})}/><IconButton icon="users" label="Members" aria-pressed={members} onClick={()=>{if(narrow())set({drawer:'right'});else{setMembers(!members);pref.set('members',!members)}}}/></span></header>
   {slots.stage&&<slots.stage c={c}/>}
-  <div class="columns"><div class="talk"><Messages channel={c}/><Composer channel={c}/><Typing channel={c}/></div>{(members||s.drawer==='right')&&<Members c={c}/>}</div></main>
+  <div class="columns"><div class="talk"><Messages key={s.clock} channel={c}/><Composer channel={c}/><Typing channel={c}/></div>{(members||s.drawer==='right')&&<Members c={c}/>}</div></main>
 }
 function App(){
  const s=useStore()
